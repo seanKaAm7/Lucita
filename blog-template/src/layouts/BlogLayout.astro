@@ -1,0 +1,98 @@
+---
+import '../styles/blog.css';
+import { blogPath, blogTitle, themeStorageKey } from '../lib/blog';
+
+interface Props {
+  title?: string;
+  description: string;
+  type?: 'website' | 'article';
+}
+
+const { title, description, type = 'website' } = Astro.props;
+const pageTitle = title ? `${title} | ${blogTitle}` : `${blogTitle} | 개발 학습 노트`;
+const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : undefined;
+const themeOptions = [
+  { value: 'system', label: '시스템' },
+  { value: 'light', label: '라이트' },
+  { value: 'dark', label: '다크' },
+];
+---
+
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    <meta property="og:site_name" content={blogTitle} />
+    <meta property="og:type" content={type} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={description} />
+    {canonical && <link rel="canonical" href={canonical} />}
+    {canonical && <meta property="og:url" content={canonical} />}
+    <script is:inline define:vars={{ themeStorageKey }}>
+      const root = document.documentElement;
+      const applyTheme = (value) => {
+        if (value === 'light' || value === 'dark') {
+          root.dataset.blogTheme = value;
+        } else {
+          delete root.dataset.blogTheme;
+        }
+      };
+
+      try {
+        applyTheme(localStorage.getItem(themeStorageKey));
+      } catch {
+        // 저장소를 사용할 수 없는 환경에서는 시스템 외관을 먼저 적용한다.
+      }
+
+      document.addEventListener('DOMContentLoaded', () => {
+        const control = document.querySelector('#blog-theme');
+        const syncControl = () => {
+          const selected = root.dataset.blogTheme || 'system';
+          control.querySelector(`[value="${selected}"]`).checked = true;
+        };
+        syncControl();
+        control.hidden = false;
+
+        control.addEventListener('change', (event) => {
+          const choice = event.target.value;
+          applyTheme(choice);
+          try {
+            localStorage.setItem(themeStorageKey, choice);
+          } catch {
+            // 저장에 실패해도 현재 페이지에서는 선택한 외관을 유지한다.
+          }
+        });
+
+        window.addEventListener('storage', (event) => {
+          if (event.storageArea !== localStorage || (event.key !== themeStorageKey && event.key !== null)) return;
+          applyTheme(event.newValue);
+          syncControl();
+        });
+      });
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">본문으로 건너뛰기</a>
+    <header class="site-header">
+      <div class="site-frame site-header-content">
+        <a class="wordmark" href={blogPath()}>{blogTitle}</a>
+        <fieldset class="theme-control" id="blog-theme" hidden>
+          <legend class="visually-hidden">읽기 테마</legend>
+          {themeOptions.map(({ value, label }) => (
+            <label>
+              <input class="visually-hidden" type="radio" name="blog-theme" value={value} checked={value === 'system'} />
+              <span>{label}</span>
+            </label>
+          ))}
+        </fieldset>
+      </div>
+    </header>
+    <main id="main-content" class="site-frame" tabindex="-1">
+      <slot />
+    </main>
+  </body>
+</html>

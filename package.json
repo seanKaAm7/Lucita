@@ -1,0 +1,49 @@
+{
+  "name": "devlog-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mac용 개인 학습 기록 편집기",
+  "author": "DevLog Agent",
+  "main": "desktop/main/index.cjs",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "start": "npm run build && electron .",
+    "package": "npm run build && npm run engine:build && electron-builder --mac dir --arm64",
+    "engine:build": "PYINSTALLER_CONFIG_DIR=.devlog-local/pyinstaller ./.venv-build/bin/pyinstaller --noconfirm --clean --onefile --name devlog-engine --distpath build/engine --workpath build/pyinstaller --specpath build/spec engine/main.py",
+    "test": "node --test tests/main.test.cjs && python3 -m unittest discover -s scripts -p 'test_*.py'",
+    "e2e": "node tests/e2e/smoke.cjs"
+  },
+  "devDependencies": {
+    "electron": "42.8.0",
+    "electron-builder": "26.15.3",
+    "playwright": "1.63.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "6.0.3",
+    "vite": "8.1.5"
+  },
+  "build": {
+    "appId": "local.devlog.agent",
+    "productName": "DevLog Agent",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "desktop/main/**",
+      "desktop/preload/**",
+      "desktop/renderer-dist/**"
+    ],
+    "extraResources": [
+      {
+        "from": "build/engine/devlog-engine",
+        "to": "engine/devlog-engine"
+      }
+    ],
+    "mac": {
+      "identity": null,
+      "category": "public.app-category.productivity"
+    }
+  }
+}

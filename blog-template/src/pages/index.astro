@@ -1,0 +1,77 @@
+---
+import { getCollection } from 'astro:content';
+import BlogLayout from '../layouts/BlogLayout.astro';
+import { formatDate, isoDate, postPath } from '../lib/blog';
+
+const description = '브라우저와 웹 표준을 작은 예제로 확인하는 한국어 기술 글 샘플입니다.';
+const posts = (await getCollection('posts')).sort((first, second) => (
+  second.data.pubDate.getTime() - first.data.pubDate.getTime()
+));
+const categories = [...new Set(posts.map(({ data }) => data.category))].sort((a, b) => a.localeCompare(b, 'ko'));
+---
+
+<BlogLayout description={description}>
+  <section class="home-intro" aria-labelledby="home-title">
+    <h1 id="home-title">개발 학습 노트</h1>
+    <p>{description}</p>
+  </section>
+
+  <section class="post-index" aria-labelledby="index-title">
+    <div class="index-heading">
+      <h2 id="index-title">최근 글</h2>
+      {categories.length > 1 && (
+        <label class="category-control" hidden>
+          <span>카테고리</span>
+          <select id="post-category">
+            <option value="">전체</option>
+            {categories.map((category) => <option value={category}>{category}</option>)}
+          </select>
+        </label>
+      )}
+    </div>
+
+    {posts.length === 0 ? <p>아직 게시한 글이 없습니다.</p> : (
+      <ul class="post-list">
+        {posts.map(({ id, data }) => (
+          <li class="post-list-item" data-category={data.category}>
+            <p class="post-meta">
+              <time datetime={isoDate(data.pubDate)}>{formatDate(data.pubDate)}</time>
+              <span>{data.category}</span>
+            </p>
+            <div>
+              <h3><a href={postPath(id)}>{data.title}</a></h3>
+              <p>{data.description}</p>
+              {data.tags.length > 0 && <ul class="tag-list" aria-label="태그">{data.tags.map((tag) => <li>{tag}</li>)}</ul>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    )}
+    <p id="post-filter-status" class="visually-hidden" role="status"></p>
+  </section>
+</BlogLayout>
+
+<script>
+  const filter = document.querySelector<HTMLSelectElement>('#post-category');
+  const label = filter?.closest('label');
+  const status = document.querySelector('#post-filter-status');
+
+  if (filter && label && status) {
+    const entries = document.querySelectorAll<HTMLElement>('.post-list-item');
+
+    function filterPosts(category: string) {
+      let count = 0;
+      for (const entry of entries) {
+        entry.hidden = category !== '' && entry.dataset.category !== category;
+        if (!entry.hidden) count++;
+      }
+      return count;
+    }
+
+    filterPosts(filter.value);
+    label.hidden = false;
+    filter.addEventListener('change', () => {
+      status.textContent = `글 ${filterPosts(filter.value)}개 표시`;
+    });
+  }
+</script>

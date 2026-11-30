@@ -1,0 +1,83 @@
+---
+import { getCollection, render, type CollectionEntry } from 'astro:content';
+import BlogLayout from '../../layouts/BlogLayout.astro';
+import { blogPath, formatDate, isoDate } from '../../lib/blog';
+
+export async function getStaticPaths() {
+  const posts = await getCollection('posts');
+  return posts.map((post) => ({ params: { slug: post.id }, props: { post } }));
+}
+
+interface Props {
+  post: CollectionEntry<'posts'>;
+}
+
+const { post } = Astro.props;
+const { data } = post;
+const { Content, headings } = await render(post);
+const sections = headings.filter((heading) => heading.depth === 2);
+---
+
+<BlogLayout title={data.title} description={data.description} type="article">
+  <article class="article">
+    <header class="article-header">
+      <a class="back-link" href={blogPath()}>모든 글</a>
+      <h1>{data.title}</h1>
+      <p class="article-description">{data.description}</p>
+      <p class="post-meta">
+        <time datetime={isoDate(data.pubDate)}>{formatDate(data.pubDate)}</time>
+        <span>{data.category}</span>
+        {data.updatedDate && <span>수정 <time datetime={isoDate(data.updatedDate)}>{formatDate(data.updatedDate)}</time></span>}
+      </p>
+    </header>
+
+    <div class="article-content">
+      {sections.length > 0 && (
+        <nav class="article-toc" aria-label="글 목차">
+          <p>목차</p>
+          <ul>
+            {sections.map((heading) => <li><a href={`#${encodeURIComponent(heading.slug)}`}>{heading.text}</a></li>)}
+          </ul>
+        </nav>
+      )}
+      <div class="article-prose">
+        <Content />
+        <p class="visually-hidden" role="status" id="copy-status"></p>
+      </div>
+    </div>
+    {data.tags.length > 0 && <ul class="tag-list article-tags" aria-label="태그">{data.tags.map((tag) => <li>{tag}</li>)}</ul>}
+  </article>
+</BlogLayout>
+
+<script>
+  const status = document.querySelector('#copy-status');
+
+  if (navigator.clipboard && status) {
+    for (const block of document.querySelectorAll('.article-prose pre')) {
+      const code = block.querySelector('code');
+      if (!code) continue;
+
+      const container = document.createElement('div');
+      container.className = 'code-block';
+      block.before(container);
+
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'copy-button';
+      button.textContent = '코드 복사';
+      button.addEventListener('click', async () => {
+        status.textContent = '';
+        try {
+          await navigator.clipboard.writeText(code.textContent);
+          button.textContent = '복사됨';
+          status.textContent = '코드를 복사했습니다.';
+        } catch {
+          button.textContent = '다시 복사';
+          status.textContent = '코드를 복사할 수 없습니다. 코드를 선택해 복사할 수 있습니다.';
+        }
+      });
+
+      container.append(button, block);
+    }
+  }
+</script>
