@@ -1,0 +1,135 @@
+import { useEffect, useRef, useState } from "react";
+import { writing, type Preset, type WritingRequest } from "./writing-bridge";
+import "./writing-settings.css";
+
+function useLeaveGuard(dirty: boolean, onBlocked: () => void) {
+  useEffect(() => {
+    if (!dirty) return;
+    function guard(event: Event) { event.preventDefault(); onBlocked(); }
+    window.addEventListener("devlog:before-note-change", guard);
+    window.addEventListener("beforeunload", guard);
+    return () => {
+      window.removeEventListener("devlog:before-note-change", guard);
+      window.removeEventListener("beforeunload", guard);
+    };
+  }, [dirty, onBlocked]);
+}
+
+function errorText(error: unknown) {
+  return String(error).includes("CONFLICT")
+    ? "다른 창에서 변경했습니다. 입력한 내용을 따로 보관한 뒤 저장본을 다시 불러오세요."
+    : "저장소에 연결하지 못했습니다. 다시 시도해 주세요.";
+}
+
+function PresetManager({presets, reload}: {presets: Preset[]; reload: () => Promise<void>}) {
+  const [selection, select] = useState<Preset | null>(null);
+  const [name, setName] = useState("");
+  const [rules, setRules] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const edited = name !== (selection?.name ?? "") || rules !== (selection?.rules ?? "");
+  const dirtyMessage = () => setMessage("프리셋을 저장하거나 변경 취소를 눌러 주세요.");
+  useLeaveGuard(edited || busy, dirtyMessage);
+  function show(preset: Preset | null) {
+    select(preset); setName(preset?.name ?? ""); setRules(preset?.rules ?? ""); setMessage("");
+  }
+  async function run(action: () => Promise<Preset | null>) {
+    setBusy(true); setMessage("");
+    try {
+      const next = await action();
+      show(next); await reload(); setMessage("프리셋을 저장했습니다.");
+    } catch (e) { setMessage(errorText(e)); await reload().catch(() => {}); }
+    finally { setBusy(false); }
+  }
+  const options = presets.map(p => <option key={p.id} value={p.id}>{p.name}{p.isDefault ? " · 기본" : ""}{p.archived ? " · 보관됨" : ""}</option>);
+  return <details className="preset-manager"><summary>프리셋 관리</summary>
+    <fieldset disabled={busy}>
+      <div className="writing-field"><label htmlFor="manage-preset">관리할 프리셋</label><select id="manage-preset" value={selection?.id ?? ""} onChange={e => {
+        if (edited) return dirtyMessage();
+        show(presets.find(p => p.id === e.target.value) ?? null);
+      }}><option value="">새 프리셋</option>{options}</select></div>
+      <div className="writing-field"><label htmlFor="preset-name">프리셋 이름</label><input id="preset-name" value={name} maxLength={80} onChange={e => setName(e.target.value)} /></div>
+      <div className="writing-field"><label htmlFor="preset-rules">작성 규칙</label><textarea id="preset-rules" rows={3} value={rules} onChange={e => setRules(e.target.value)} /></div>
+      {[...rules].length > 8000 && <p role="alert">작성 규칙은 8,000자까지 저장할 수 있습니다.</p>}
+      <div className="writing-actions">
+        <button disabled={!name.trim() || !edited || [...rules].length > 8000} onClick={() => void run(() => selection
+          ? writing.editPreset({id:selection.id,expectedVersion:selection.version,name,rules})
+          : writing.createPreset({name,rules}))}>프리셋 저장</button>
+        {edited && <button onClick={() => show(presets.find(p => p.id === selection?.id) ?? null)}>변경 취소</button>}
+        {selection && !edited && <>
+          <button onClick={() => void run(() => writing.createPreset({name:[...name].slice(0,75).join("") + " 복사본",rules}))}>복제</button>
+          {!selection.archived && <button onClick={() => void run(async () => {
+            await writing.defaultPreset({id:selection.isDefault ? null : selection.id});
+            return {...selection,isDefault:!selection.isDefault};
+          })}>{selection.isDefault ? "기본값 해제" : "기본값 지정"}</button>}
+          <button onClick={() => void run(() => writing.archivePreset({id:selection.id,archived:!selection.archived}))}>{selection.archived ? "보관 해제" : "보관"}</button>
+        </>}
+      </div>
+    </fieldset>{message && <p role="status">{message}</p>}
+  </details>;
+}
+
+export default function WritingSettings({noteId}: {noteId: string}) {
+  const [stored, setStored] = useState<WritingRequest | null>(null);
+  const [draft, setDraft] = useState<WritingRequest | null>(null);
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const panel = useRef<HTMLDetailsElement>(null);
+  const dirty = draft !== null && stored !== null && (["mustInclude","exclude","instructions","presetId","presetVersion"] as const).some(key => draft[key] !== stored[key]);
+  useLeaveGuard(dirty || busy, () => {
+    if (panel.current) panel.current.open = true;
+    setMessage("이 메모의 작성 요청을 저장하거나 변경 취소를 눌러 주세요.");
+  });
+  useEffect(() => {
+    let current = true;
+    setBusy(true); setLoadFailed(false);
+    Promise.all([writing.getRequest({noteId}), writing.listPresets()]).then(([request, list]) => {
+      if (current) { setStored(request); setDraft(request); setPresets(list); setMessage(""); setConflict(false); }
+    }).catch(e => { if (current) { setMessage(errorText(e)); setLoadFailed(true); } })
+      .finally(() => { if (current) setBusy(false); });
+    return () => { current = false; };
+  }, [noteId, attempt]);
+  async function save() {
+    if (!draft || !stored) return;
+    setBusy(true); setMessage("");
+    try {
+      const {mustInclude,exclude,instructions,presetId,presetVersion} = draft;
+      const result = await writing.saveRequest({noteId,expectedRevision:stored.revision,mustInclude,exclude,instructions,presetId,presetVersion});
+      setStored(result); setDraft(result); setMessage("작성 요청을 저장했습니다.");
+    } catch (e) { setMessage(errorText(e)); setConflict(String(e).includes("CONFLICT")); }
+    finally { setBusy(false); }
+  }
+  const keyOf = (id: string | null, version: number | null) => id ? id + ":" + version : "";
+  const key = draft ? keyOf(draft.presetId,draft.presetVersion) : "";
+  const available = presets.filter(p => !p.archived);
+  const pinnedOnly = key && !available.some(p => keyOf(p.id,p.version) === key);
+  const tooLong = draft && [draft.mustInclude,draft.exclude,draft.instructions].some(s => [...s].length > 8000);
+  return <details ref={panel} className="writing-settings">
+    <summary>작성 요청{dirty ? " · 저장 전" : ""}</summary>
+    {draft && <fieldset disabled={busy}>
+      <div className="writing-field"><label htmlFor="request-preset">작성 프리셋</label><select id="request-preset" value={key} onChange={e => {
+        const p = available.find(p => keyOf(p.id,p.version) === e.target.value);
+        setDraft({...draft,presetId:p?.id ?? null,presetVersion:p?.version ?? null,presetName:p?.name ?? null,presetRules:p?.rules ?? null});
+      }}>
+        <option value="">프리셋 없음</option>
+        {pinnedOnly && <option value={key}>{draft.presetName} · v{draft.presetVersion} (고정됨)</option>}
+        {available.map(p => <option key={p.id} value={keyOf(p.id,p.version)}>{p.name} · v{p.version}</option>)}
+      </select></div>
+      {draft.presetRules && <p className="pinned-rules">{draft.presetRules}</p>}
+      {([["mustInclude","꼭 담을 내용"],["exclude","제외할 내용"],["instructions","이 글의 추가 요청"]] as const).map(([field,label]) =>
+        <div className="writing-field" key={field}><label htmlFor={field}>{label}</label><textarea id={field} rows={2} value={draft[field]} onChange={e => setDraft({...draft,[field]:e.target.value})}/></div>)}
+      <div className="writing-actions">
+        {tooLong && <p role="alert">각 요청은 8,000자까지 저장할 수 있습니다.</p>}
+        <button disabled={!dirty || !!tooLong || conflict} onClick={() => void save()}>작성 요청 저장</button>
+        {dirty && <button onClick={() => { setDraft(stored); setMessage(""); }}>변경 취소</button>}
+      </div>
+    </fieldset>}
+    {message && <p role="status">{message}</p>}
+    {(loadFailed || (conflict && !dirty)) && <button disabled={busy} onClick={() => setAttempt(a => a + 1)}>저장본 다시 불러오기</button>}
+    {draft && <PresetManager presets={presets} reload={async () => setPresets(await writing.listPresets())}/>}
+  </details>;
+}

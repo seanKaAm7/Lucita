@@ -17,3 +17,13 @@
 [라이트 편집](docs/design-review/editor-light.png) · [다크 미리보기](docs/design-review/preview-dark.png) · [좁은 창](docs/design-review/editor-narrow.png) · [블로그 홈](docs/design-review/blog-home.png) · [모바일 본문](docs/design-review/blog-post-mobile.png)
 
 다음 구현은 글쓰기 MVP의 다중 메모와 원본 버전 마이그레이션, 필수/제외 요청 및 작성 프리셋 계약부터 진행한다. SDK·실제 모델, 계정 권한, 이미지 제공자, GitHub Pages 발행, 배포 서명·공증 및 macOS 15 호환성은 미검증이다.
+
+## 단계 1 첫 구현 · T00b~T04b
+요청 2에서 단계 0 코드를 212a407로 커밋하고 기존 arm64 앱 사본을 로컬에 보존했다. 사용량 제한 뒤 요청 3에서 같은 세 작업자가 다중 메모·버전 엔진, 작성 요청·프리셋, 편집 UI를 구현했다. 요청 4에서 디스크의 결과를 확인하고 총괄이 패키징과 최종 검수를 마쳤다.
+
+- Python 3.13.5에서 엔진 테스트 22개가 통과했다. 기존 7개와 신규 15개이며, 이전 원문 보존, 미지원 DB 변경 거부, 동시 저장·마이그레이션, 실패 롤백, 프리셋 고정 및 스냅샷 재시도를 포함한다.
+- npm test에서 IPC 2개와 개발 기록 2개 통과. npm run package 후 npm run e2e로 배포용 디렉터리 안의 arm64 실행 파일을 검사했다. 구버전 엔진이 임시 DB에 저장한 한글 메모와 리비전 1을 새 UI에서 그대로 읽고, 수정 후 버전 1을 복원해 리비전 3이 된 상태로 재실행했다. 같은 테스트에서 기본 프리셋 v1을 선택한 글이 프리셋 v2 편집 뒤에도 v1 규칙을 유지하는지 확인했다. 기존 모의 미리보기·외관 전환·재시작 검증도 통과했다.
+- Impeccable detect 결과는 빈 목록이었다. 실제 패키지에서 작성 프리셋과 작성 규칙을 레이블로 찾는 검사에 실패해 라벨과 컨트롤을 명시적으로 연결했다. 수정 뒤 같은 시나리오가 통과했다. 넓은 창의 사이드바와 작성 요청, 좁은 다크 창의 메모 전환·본문을 캡처하고 시각 확인했다. OS VoiceOver 수동 검사는 미실행이다.
+- 독립 Astro 템플릿은 BLOG_BASE=/devlog-sample로 다시 빌드해 3페이지를 확인했다. 이번 범위는 메모·작성 조건 저장까지이며, 실제 AI의 조건 반영이나 공개 배포는 검증 대상이 아니었다.
+
+[작성 조건 및 고정 프리셋](docs/design-review/stage1/writing-light.png) · [좁은 다크 창](docs/design-review/stage1/library-narrow-dark.png)

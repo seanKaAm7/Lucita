@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isConflict, type SavedNote } from "./bridge";
+import { isConflict, type LibraryNote } from "./bridge";
 
 const SAVE_DELAY_MS = 450;
 const MAX_NOTE_LENGTH = 100_000;
@@ -16,19 +16,19 @@ function exceedsLimit(value: string) {
   return false;
 }
 
-export function useNote() {
+export function useNote(noteId: string, onStored: () => void) {
   const [text, setText] = useState("");
-  const [saved, setSaved] = useState<SavedNote | null>(null);
+  const [saved, setSaved] = useState<LibraryNote | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<"conflict" | "failed" | null>(null);
   const [composing, setComposing] = useState(false);
 
   const currentText = useRef("");
-  const currentSaved = useRef<SavedNote | null>(null);
+  const currentSaved = useRef<LibraryNote | null>(null);
   const isComposing = useRef(false);
   const hasConflict = useRef(false);
-  const pendingSave = useRef<Promise<SavedNote | null> | null>(null);
+  const pendingSave = useRef<Promise<LibraryNote | null> | null>(null);
 
   const tooLong = exceedsLimit(text);
   const dirty = saved !== null && text !== saved.text;
@@ -38,7 +38,7 @@ export function useNote() {
     const savedBeforeLoad = currentSaved.current;
     setLoadFailed(false);
     try {
-      const note = await window.devlog.getNote();
+      const note = await window.devlog.readNote({ noteId });
       if (isComposing.current || pendingSave.current || currentText.current !== textBeforeLoad ||
           currentSaved.current !== savedBeforeLoad) return;
       currentText.current = note.text;
@@ -50,7 +50,7 @@ export function useNote() {
     } catch {
       setLoadFailed(true);
     }
-  }, []);
+  }, [noteId]);
 
   useEffect(() => {
     void load();
@@ -72,33 +72,21 @@ export function useNote() {
     setSaveError("conflict");
   }, []);
 
-  const save = useCallback((replaceConflictingNote = false): Promise<SavedNote | null> => {
-    if (pendingSave.current) return pendingSave.current;
-    const base = currentSaved.current;
-    if (!base || isComposing.current || exceedsLimit(currentText.current)) return Promise.resolve(null);
-    if (hasConflict.current && !replaceConflictingNote) return Promise.resolve(null);
-    if (!replaceConflictingNote && currentText.current === base.text) return Promise.resolve(base);
-
+  const runSave = useCallback((write: () => Promise<LibraryNote | null>) => {
     setSaving(true);
     setSaveError(null);
     pendingSave.current = Promise.resolve().then(async () => {
       try {
-        let note = replaceConflictingNote ? await window.devlog.getNote() : base;
-        while (!isComposing.current && currentText.current !== note.text && !exceedsLimit(currentText.current)) {
-          note = await window.devlog.saveNote(currentText.current, note.revision);
-          currentSaved.current = note;
-          setSaved(note);
+        const result = await write();
+        if (result) {
+          hasConflict.current = false;
+          currentSaved.current = result;
+          setSaved(result);
+          setLoadFailed(false);
+        } else if (hasConflict.current) {
+          setSaveError("conflict");
         }
-
-        if (isComposing.current || currentText.current !== note.text) {
-          if (hasConflict.current) setSaveError("conflict");
-          return null;
-        }
-        hasConflict.current = false;
-        currentSaved.current = note;
-        setSaved(note);
-        setLoadFailed(false);
-        return note;
+        return result;
       } catch (error) {
         hasConflict.current = hasConflict.current || isConflict(error);
         setSaveError(hasConflict.current ? "conflict" : "failed");
@@ -110,6 +98,44 @@ export function useNote() {
     });
     return pendingSave.current;
   }, []);
+
+  const save = useCallback((replaceConflictingNote = false): Promise<LibraryNote | null> => {
+    if (pendingSave.current) return pendingSave.current;
+    const base = currentSaved.current;
+    if (!base || isComposing.current || exceedsLimit(currentText.current)) return Promise.resolve(null);
+    if (hasConflict.current && !replaceConflictingNote) return Promise.resolve(null);
+    if (!replaceConflictingNote && currentText.current === base.text) return Promise.resolve(base);
+
+    return runSave(async () => {
+      let note = replaceConflictingNote ? await window.devlog.readNote({ noteId }) : base;
+      try {
+        while (!isComposing.current && currentText.current !== note.text && !exceedsLimit(currentText.current)) {
+          note = await window.devlog.writeNote({ noteId, text: currentText.current, expectedRevision: note.revision });
+          currentSaved.current = note;
+          setSaved(note);
+        }
+        return isComposing.current || currentText.current !== note.text ? null : note;
+      } finally {
+        if (note.revision !== base.revision) onStored();
+      }
+    });
+  }, [noteId, onStored, runSave]);
+
+  const isSettled = useCallback(() => !isComposing.current && !hasConflict.current &&
+    !pendingSave.current && currentText.current === (currentSaved.current?.text ?? ""), []);
+
+  const restore = useCallback((version: LibraryNote) => {
+    const base = currentSaved.current;
+    if (!base || !isSettled() || version.id !== noteId || version.revision >= base.revision) return Promise.resolve(null);
+
+    return runSave(async () => {
+      const restored = await window.devlog.writeNote({ noteId, text: version.text, expectedRevision: base.revision });
+      currentText.current = restored.text;
+      setText(restored.text);
+      onStored();
+      return restored;
+    });
+  }, [isSettled, noteId, onStored, runSave]);
 
   useEffect(() => {
     if (!dirty || composing || tooLong || saveError) return;
@@ -126,7 +152,7 @@ export function useNote() {
     }
 
     function guardUnsavedChanges(event: BeforeUnloadEvent) {
-      if (!pendingSave.current && (!currentSaved.current || currentText.current === currentSaved.current.text)) return;
+      if (isSettled()) return;
       event.preventDefault();
       void save();
     }
@@ -137,10 +163,10 @@ export function useNote() {
       window.removeEventListener("keydown", handleSaveShortcut);
       window.removeEventListener("beforeunload", guardUnsavedChanges);
     };
-  }, [save]);
+  }, [isSettled, save]);
 
   return {
     text, saved, dirty, loadFailed, saving, saveError, composing, tooLong,
-    currentText, currentSaved, isComposing, update, setComposition, markConflict, save, load,
+    currentText, currentSaved, isComposing, isSettled, update, setComposition, markConflict, save, load, restore,
   };
 }

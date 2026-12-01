@@ -1,0 +1,6 @@
+{
+  "legacyInput": {"text":"얕은 복사 실험\n내부 리스트를 확인했다.","revision":7},
+  "noteId":"legacy",
+  "initialVersions":[{"revision":7,"title":"얕은 복사 실험"}],
+  "initialRequest":{"noteId":"legacy","revision":0,"mustInclude":"","exclude":"","instructions":"","presetId":null,"presetVersion":null,"presetName":null,"presetRules":null}
+}

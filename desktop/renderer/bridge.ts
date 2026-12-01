@@ -5,6 +5,19 @@ export interface SavedNote {
   revision: number;
 }
 
+export interface LibraryNote extends SavedNote {
+  id: string;
+}
+
+export interface NoteVersion {
+  revision: number;
+  title: string;
+}
+
+export interface NoteSummary extends NoteVersion {
+  id: string;
+}
+
 export interface DraftPreview {
   markdown: string;
   provider: "mock";
@@ -15,6 +28,13 @@ interface DevLogBridge {
   getNote(): Promise<SavedNote>;
   saveNote(text: string, expectedRevision: number): Promise<SavedNote>;
   preview(revision: number): Promise<DraftPreview>;
+  listNotes(): Promise<NoteSummary[]>;
+  createNote(): Promise<LibraryNote>;
+  readNote(params: { noteId: string }): Promise<LibraryNote>;
+  writeNote(params: { noteId: string; text: string; expectedRevision: number }): Promise<LibraryNote>;
+  listVersions(params: { noteId: string }): Promise<NoteVersion[]>;
+  readVersion(params: { noteId: string; revision: number }): Promise<LibraryNote>;
+  previewNote(params: { noteId: string; revision: number }): Promise<DraftPreview>;
   getTheme(): Promise<ThemeMode>;
   setTheme(mode: ThemeMode): Promise<ThemeMode>;
 }

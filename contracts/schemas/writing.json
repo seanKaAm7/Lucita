@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "단계 1 신규 IPC 요청. 기존 요청 계약은 request.json 참조.",
+  "$defs": {
+  "identifier": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 64
+  },
+  "noteText": {
+    "type": "string",
+    "maxLength": 100000
+  },
+  "revision": {
+    "type": "integer",
+    "minimum": 0,
+    "maximum": 9007199254740991
+  },
+  "presetName": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 80
+  },
+  "settingText": {
+    "type": "string",
+    "maxLength": 8000
+  },
+  "version": {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 9007199254740991
+  },
+  "flag": {
+    "type": "boolean"
+  },
+  "optionalId": {
+    "anyOf": [
+      {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      {
+        "type": "null"
+      }
+    ]
+  },
+  "optionalVersion": {
+    "anyOf": [
+      {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      {
+        "type": "null"
+      }
+    ]
+  }
+},
+  "oneOf": [
+    {"title":"listNotes","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"library.list"},"params":{"type":"object","properties":{},"required":[],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"createNote","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"library.create"},"params":{"type":"object","properties":{},"required":[],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"readNote","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"library.get"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"}},"required":["noteId"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"writeNote","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"library.save"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"},"text":{"$ref":"#/$defs/noteText"},"expectedRevision":{"$ref":"#/$defs/revision"}},"required":["noteId","text","expectedRevision"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"listVersions","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"library.versions"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"}},"required":["noteId"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"readVersion","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"library.version"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"},"revision":{"$ref":"#/$defs/revision"}},"required":["noteId","revision"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"previewNote","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"library.preview"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"},"revision":{"$ref":"#/$defs/revision"}},"required":["noteId","revision"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"listPresets","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"presets.list"},"params":{"type":"object","properties":{},"required":[],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"createPreset","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"presets.create"},"params":{"type":"object","properties":{"name":{"$ref":"#/$defs/presetName"},"rules":{"$ref":"#/$defs/settingText"}},"required":["name","rules"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"editPreset","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"presets.edit"},"params":{"type":"object","properties":{"name":{"$ref":"#/$defs/presetName"},"rules":{"$ref":"#/$defs/settingText"},"id":{"$ref":"#/$defs/identifier"},"expectedVersion":{"$ref":"#/$defs/version"}},"required":["name","rules","id","expectedVersion"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"archivePreset","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"presets.archive"},"params":{"type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"archived":{"$ref":"#/$defs/flag"}},"required":["id","archived"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"defaultPreset","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"presets.default"},"params":{"type":"object","properties":{"id":{"$ref":"#/$defs/optionalId"}},"required":["id"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"getRequest","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"requests.get"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"}},"required":["noteId"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"saveRequest","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"requests.save"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"},"expectedRevision":{"$ref":"#/$defs/revision"},"mustInclude":{"$ref":"#/$defs/settingText"},"exclude":{"$ref":"#/$defs/settingText"},"instructions":{"$ref":"#/$defs/settingText"},"presetId":{"$ref":"#/$defs/optionalId"},"presetVersion":{"$ref":"#/$defs/optionalVersion"}},"required":["noteId","expectedRevision","mustInclude","exclude","instructions","presetId","presetVersion"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"snapshotRequest","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"requests.snapshot"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"},"noteRevision":{"$ref":"#/$defs/revision"},"requestRevision":{"$ref":"#/$defs/revision"}},"required":["noteId","noteRevision","requestRevision"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false}
+  ]
+}

@@ -11,7 +11,7 @@
     "package": "npm run build && npm run engine:build && electron-builder --mac dir --arm64",
     "engine:build": "PYINSTALLER_CONFIG_DIR=.devlog-local/pyinstaller ./.venv-build/bin/pyinstaller --noconfirm --clean --onefile --name devlog-engine --distpath build/engine --workpath build/pyinstaller --specpath build/spec engine/main.py",
     "test": "node --test tests/main.test.cjs && python3 -m unittest discover -s scripts -p 'test_*.py'",
-    "e2e": "node tests/e2e/smoke.cjs"
+    "e2e": "node tests/e2e/smoke.cjs && node tests/e2e/writing.cjs"
   },
   "devDependencies": {
     "electron": "42.8.0",
@@ -33,7 +33,8 @@
     "files": [
       "desktop/main/**",
       "desktop/preload/**",
-      "desktop/renderer-dist/**"
+      "desktop/renderer-dist/**",
+      "contracts/schemas/writing.json"
     ],
     "extraResources": [
       {

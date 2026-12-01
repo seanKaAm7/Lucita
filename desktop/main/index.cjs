@@ -53,6 +53,7 @@ app.whenReady().then(() => {
   engine = app.isPackaged
     ? new Engine(path.join(process.resourcesPath, 'engine/devlog-engine'), ['--db', db])
     : new Engine(fs.existsSync(localPython) ? localPython : 'python3', [path.join(app.getAppPath(), 'engine/main.py'), '--db', db]);
+  require('./writing-ipc.cjs').registerWriting(register, engine);
   register('notes.get', () => engine.request('notes.get'));
   register('notes.save', (text, expectedRevision) => {
     if (typeof text !== 'string' || text.length > 200000 || [...text].length > 100000) throw new Error('INVALID_PARAMS');

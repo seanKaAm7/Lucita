@@ -6,3 +6,26 @@ Electron main이 엔진 실행 인수로 --db <절대 sqlite 경로>를 전달�
 - drafts.preview {revision:integer} → {markdown:string,provider:"mock",revision:integer}. 저장된 메모의 요청 리비전을 확인한 결정적 로컬 미리보기. 유료 API 호출 및 공개 발행 없음.
 - 오류 코드는 INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, CONFLICT, EMPTY_NOTE, INTERNAL_ERROR. 잘못된 JSON에는 id:null.
 렌더러 계약은 window.devlog.getNote(), saveNote(text,expectedRevision), preview(revision), getTheme(), setTheme(mode). 앞 세 메서드는 위 결과의 Promise, 실패 시 reject. 테마 모드 system/light/dark, 반환은 선택 모드 문자열. Electron nativeTheme.themeSource로 시스템 연동. 창 재실행 시 복원.
+
+## T00b · 다중 메모와 작성 설정
+이름을 명시한 브리지 메서드만 추가한다. 아래에서 단일 params 객체를 받는 브리지는 그대로 엔진에 전달한다. v1의 네 메서드 및 반환 모양은 보존하고 v1 메모는 항상 영구 ID "legacy"를 가리킨다. 단계 0 working_note의 현재 원문과 revision을 보존하고 과거에 관측하지 않은 리비전을 만들지 않는다. SQLite 트랜잭션에서 초기화·버전 보존. 최신 지원 버전 초과 DB에는 쓰지 않는다.
+
+| 브리지 | 엔진 메서드 | params → result |
+|---|---|---|
+| listNotes() | library.list | {} → [{id,title,revision}] (title은 첫 비어 있지 않은 줄 최대 60자 또는 '새 메모') |
+| createNote() | library.create | {} → {id,text,revision} (빈 메모, revision 0) |
+| readNote({noteId}) | library.get | → {id,text,revision} |
+| writeNote({noteId,text,expectedRevision}) | library.save | → {id,text,revision} |
+| listVersions({noteId}) | library.versions | → [{revision,title}] 최신순 |
+| readVersion({noteId,revision}) | library.version | → {id,text,revision} |
+| previewNote({noteId,revision}) | library.preview | → {markdown,provider:"mock",revision}, v1 미리보기와 같은 모양 |
+| listPresets() | presets.list | {} → [{id,name,rules,version,archived,isDefault}] |
+| createPreset({name,rules}) | presets.create | → preset (버전 1) |
+| editPreset({id,name,rules,expectedVersion}) | presets.edit | → preset (새 버전) |
+| archivePreset({id,archived}) | presets.archive | → preset (기본값 보관 시 기본 해제) |
+| defaultPreset({id}) | presets.default | id 또는 null → {id} |
+| getRequest({noteId}) | requests.get | → request |
+| saveRequest({noteId,expectedRevision,mustInclude,exclude,instructions,presetId,presetVersion}) | requests.save | → request |
+| snapshotRequest({noteId,noteRevision,requestRevision}) | requests.snapshot | → {snapshotId,noteId,noteRevision,requestRevision,mustInclude,exclude,instructions,presetId,presetVersion,presetName,presetRules} |
+
+request = {noteId,revision,mustInclude,exclude,instructions,presetId,presetVersion,presetName,presetRules}. 최초 revision 0, 작성 요청 문자열 기본 빈 값. 새 메모 생성 시 당시 기본 프리셋 버전을 고정하며 이후 편집·보관·기본 변경은 소급하지 않는다. presetId와 presetVersion은 함께 null 가능. 프리셋 이름 1~80자(공백 이름 금지), 각 규칙과 요청 문자열 최대 8000자. duplicate는 선택한 버전의 이름·규칙만 create에 전달. 동일 스냅샷 재시도는 같은 ID. 모의 미리보기는 원문 확인용이며 작성 요청 반영을 가장하지 않는다. 없는 ID는 NOT_FOUND, 경합은 CONFLICT. 영구 note ID와 preset ID는 비어 있지 않은 64자 이내 문자열. readVersion은 읽기 전용이며 복원은 현재 기대 리비전으로 새 저장을 수행한다.

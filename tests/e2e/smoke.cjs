@@ -7,11 +7,12 @@ const path = require('node:path');
 async function run() {
   const executablePath = path.resolve('release/mac-arm64/DevLog Agent.app/Contents/MacOS/DevLog Agent');
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'devlog-profile-'));
-  const shots = path.resolve('docs/design-review');
+  const shots = path.resolve('docs/design-review/stage1');
   const note = '파이썬 리스트 복사\n\na = b로 대입하면 두 이름이 같은 리스트를 가리킨다.\nb.copy()로 복사한 뒤 중첩 리스트가 어떻게 바뀌는지 다음에 확인해 보자.';
   const launch = () => _electron.launch({executablePath,args:['--user-data-dir=' + dir],timeout:30000});
   let app;
   try {
+    await fs.mkdir(shots,{recursive:true});
     app = await launch();
     const profile = await app.evaluate(({app}) => app.getPath('userData'));
     assert.equal(await fs.realpath(profile), await fs.realpath(dir));

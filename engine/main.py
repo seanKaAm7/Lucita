@@ -5,104 +5,51 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+import library
+import writing
+from errors import RequestError
 
-MAX_NOTE_LENGTH = 100_000
-MAX_SQLITE_INTEGER = (1 << 63) - 1
 
-
-class RequestError(Exception):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
+SCHEMA_VERSION = 1
+LEGACY_METHODS = {
+    "notes.get": "library.get",
+    "notes.save": "library.save",
+    "drafts.preview": "library.preview",
+}
 
 
 def initialize_database(database):
+    database.execute("PRAGMA foreign_keys = ON")
     with database:
-        database.execute("""
-            CREATE TABLE IF NOT EXISTS working_note (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                text TEXT NOT NULL,
-                revision INTEGER NOT NULL CHECK (typeof(revision) = 'integer' AND revision >= 0)
-            )
-        """)
-        database.execute("""
-            INSERT OR IGNORE INTO working_note (id, text, revision) VALUES (1, '', 0)
-        """)
-
-
-def get_note(database):
-    row = database.execute(
-        "SELECT text, revision FROM working_note WHERE id = 1"
-    ).fetchone()
-    if row is None:
-        raise sqlite3.DatabaseError("working_note row is missing")
-    text, revision = row
-    return {"text": text, "revision": revision}
-
-
-def save_note(database, text, expected_revision):
-    if expected_revision > MAX_SQLITE_INTEGER:
-        raise RequestError("CONFLICT", "메모의 저장 버전이 바뀌었습니다.")
-
-    with database:
-        updated = database.execute(
-            "UPDATE working_note SET text = ?, revision = revision + 1 WHERE id = 1 AND revision = ?",
-            (text, expected_revision),
-        )
-        if updated.rowcount != 1:
-            raise RequestError("CONFLICT", "메모의 저장 버전이 바뀌었습니다.")
-
-    return {"text": text, "revision": expected_revision + 1}
-
-
-def preview_draft(database, revision):
-    note = get_note(database)
-    if note["revision"] != revision:
-        raise RequestError("CONFLICT", "메모의 저장 버전이 바뀌었습니다.")
-    if not note["text"].strip():
-        raise RequestError("EMPTY_NOTE", "미리볼 메모 내용을 입력하세요.")
-
-    return {"markdown": f"# 메모 미리보기\n\n{note['text']}", "provider": "mock", "revision": revision}
-
-
-def is_utf8_string(value):
-    if not isinstance(value, str):
-        return False
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        return False
-    return True
-
-
-def is_revision(value):
-    return type(value) is int and value >= 0
+        database.execute("BEGIN IMMEDIATE")
+        version, = database.execute("PRAGMA user_version").fetchone()
+        if version == SCHEMA_VERSION:
+            return
+        if version != 0:
+            raise sqlite3.DatabaseError("unsupported schema version")
+        library.initialize(database)
+        writing.initialize(database)
+        writing.init_request(database, library.LEGACY_ID)
+        database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
 def invoke(database, method, params):
-    invalid_params = RequestError("INVALID_PARAMS", "요청 매개변수를 확인하세요.")
-
-    if method in ("system.health", "notes.get"):
+    if method == "system.health":
         if params:
-            raise invalid_params
-        if method == "system.health":
-            return {"version": 1, "provider": "mock"}
-        return get_note(database)
-
-    if method == "notes.save":
-        if params.keys() != {"text", "expectedRevision"}:
-            raise invalid_params
-        text = params["text"]
-        expected_revision = params["expectedRevision"]
-        if not is_utf8_string(text) or len(text) > MAX_NOTE_LENGTH or not is_revision(expected_revision):
-            raise invalid_params
-        return save_note(database, text, expected_revision)
-
-    if method == "drafts.preview":
-        if params.keys() != {"revision"} or not is_revision(params["revision"]):
-            raise invalid_params
-        return preview_draft(database, params["revision"])
-
+            raise RequestError("INVALID_PARAMS", "요청 매개변수를 확인하세요.")
+        return {"version": 1, "provider": "mock"}
+    if method in LEGACY_METHODS:
+        if "noteId" in params:
+            raise RequestError("INVALID_PARAMS", "요청 매개변수를 확인하세요.")
+        result = library.invoke(
+            database, LEGACY_METHODS[method], {**params, "noteId": library.LEGACY_ID}, writing.init_request,
+        )
+        result.pop("id", None)
+        return result
+    if method.startswith("library."):
+        return library.invoke(database, method, params, writing.init_request, writing.snapshot_current_request)
+    if method.startswith(("presets.", "requests.")):
+        return writing.invoke(database, method, params)
     raise RequestError("METHOD_NOT_FOUND", "등록된 요청 메서드를 사용하세요.")
 
 
@@ -120,12 +67,12 @@ def handle_line(database, line):
 
         if isinstance(request, dict):
             candidate_id = request.get("id")
-            if is_utf8_string(candidate_id) and 1 <= len(candidate_id) <= 64:
+            if library.is_utf8_string(candidate_id) and 1 <= len(candidate_id) <= 64:
                 request_id = candidate_id
 
         if request_id is None or request.keys() != {"id", "method", "params"}:
             raise RequestError("INVALID_REQUEST", "요청 형식을 확인하세요.")
-        if not is_utf8_string(request["method"]) or not isinstance(request["params"], dict):
+        if not library.is_utf8_string(request["method"]) or not isinstance(request["params"], dict):
             raise RequestError("INVALID_REQUEST", "요청 메서드와 매개변수 형식을 확인하세요.")
 
         return {"id": request_id, "result": invoke(database, request["method"], request["params"])}
