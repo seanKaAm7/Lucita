@@ -1,0 +1,9 @@
+# T05a · AI 설정 및 실행 계약
+window.devlog.ai 아래 명시적인 메서드를 둔다. 각각 ai.<같은 이름> 엔진 요청에 연결한다. 입력은 단일 객체, 없는 경우 {}. 공급자 ID openai, gemini. 출력에 API 키·서버 오류 본문을 포함하지 않는다.
+- settings() → {providers:[{id,label,hasKey:boolean}],selection:null|{provider,model}}
+- saveKey({provider,key}), removeKey({provider}) → {ok:true}. Keychain 서비스 local.devlog.agent.ai, account는 공급자 ID.
+- test({provider}) → {models:string[]}. 저장한 키로 실제 모델 목록 요청. 성공=인증/목록 확인, 생성 권한이나 할당량 보장은 별도. Gemini 모델은 generateContent 지원만, models/ 접두사 제거.
+- select({provider,model}) → {provider,model}. provider/model은 쌍으로 영속 저장한다. 모델 목록과 수동 입력 지원.
+- usage() → [{provider,model,requests,inputTokens,outputTokens,totalTokens,missingUsage}]. 앱의 성공한 생성 응답 기준, 각 토큰 합계는 관측된 값만, 미제공 값만 있으면 null. missingUsage는 일부 또는 전체 토큰 필드 누락 응답 수.
+- generate({noteId,revision,requestRevision,provider,model}) → {markdown,provider,model}. 사용자가 본 대상과 저장된 선택이 일치할 때만 호출, 저장한 메모/작성 조건 스냅샷으로 초안 생성. 다른 제공자에 자동 재전송하지 않는다. 기존 모의 미리보기와 별도 버튼. 생성 버튼에 전송 대상 제공자·모델 안내 또는 생성 전 확인. 원본을 수정하지 않는다.
+총괄: engine/ai_service.py, engine/main.py, main/preload IPC와 SQLite 설정/사용량. Backend: engine/ai_providers.py 및 어댑터 테스트. Automation: engine/keychain.py 및 키체인 테스트. Frontend: desktop/renderer. 공통 ProviderAdapter 인스턴스 레지스트리 PROVIDERS[id], .label, .list_models(key)->list[str], .generate(key,model,instructions,text)->dict(markdown,model,inputTokens,outputTokens,totalTokens); 토큰 누락은 None. Keychain은 has_key(provider), get_key(provider), set_key(provider,key), delete_key(provider). 실패는 errors.RequestError(code,한국어 안전 메시지).

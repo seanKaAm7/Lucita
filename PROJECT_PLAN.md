@@ -1,15 +1,17 @@
 # DevLog Agent · 최종 제품 및 개발 계획서
 
-- 버전: v2.5 / 작성 기준: 2026-11-30
+- 버전: v2.6 / 작성 기준: 2026-12-01
 - 문서 성격: 제품 요구사항(PRD) + 기술 설계서 + 개발 인수 기준. 본 문서 자체가 개발 명세의 기준이며 별도 실행 프롬프트가 필요하지 않음
 - 대상: 개인용 macOS 데스크톱 앱 및 공개 개발 블로그
 - 공개 플랫폼: GitHub Pages 단일 운영
 - 개발팀: Codex GPT-6.2 Astra 관리자 1개 + GPT-6.2 Sol 작업자 최대 3개
-- 문서 상태: 구현 전 설계안. 실제 계정 권한, SDK 호환성, 패키징은 착수 시 확인한다.
+- 문서 상태: 단계별 구현 중. 검증한 범위와 재개 위치는 docs/status.md 및 walkthrough.md에 기록한다.
 
 > 최종 목표: 공부하고 개발한 내용을 자연어로 대충 입력하면, 앱이 나의 실제 경험과 사고 흐름을 보존하면서 자료 조사, 기술 검증, 개인 문체 작성, 웹 이미지 조사·배치, 검수, 발행까지 수행한다. 나는 결과를 확인하고 필요한 부분을 수정한 후 발행한다.
 
 ## 0. 결정 사항 및 변경 이력
+
+**v2.6 변경:** OpenAI와 Google Gemini를 P0 텍스트 제공자로 지정한다. 사용자에게 API 키 등록·교체·삭제, 연결 테스트, 제공자·모델 선택, 모델별 사용량 확인을 제공한다. 키는 macOS Keychain에 제공자별로 저장한다.
 
 **v2.5 변경:** 사용자 제공 프로젝트 시스템 지침을 20.6~20.10에 통합한다. 한국어 개발 소통 및 문서, 이모티콘 금지, 프로젝트 내부 append-only 개발 로그, 최신순 패치 노트, 작업 시작·응답 전 확인, 멀티 에이전트 기록 직렬화를 필수로 지정한다. macOS에 맞는 UTF-8 기록 도구를 사용하고, 개발 로그와 앱 사용량 로그를 분리한다. 기본 외관은 Editorial Light/Dark로 확정하되 사용자 지정 테마는 유지한다. Codex Local에서 초기 설정부터 개발·검수까지 진행한다.
 
@@ -30,7 +32,7 @@
 | 앱 디자인 | Editorial Light/Dark를 기본 디자인으로 확정. macOS 시스템 연동 및 사용자 지정 외관 유지. 실제 화면 검수 필수 |
 | 테마 설정 | 시스템/라이트/다크 + 색상·편집기 환경 사용자 설정, 저장·복원. 공개 블로그 테마와 분리 |
 | 프로그램 구조 | Electron + React/TypeScript + Python 로컬 엔진 + SQLite |
-| AI 연동 | OpenAI 공식 API를 기본으로 하고 모델 선택 가능. Codex 개발용 로그인과 분리 |
+| AI 연동 | OpenAI Responses API와 Google Gemini Developer API를 공통 인터페이스로 연결하고 사용자가 제공자와 모델을 선택. Codex 개발용 로그인과 분리 |
 | 개발 방식 | Codex Local에서 Astra가 설계·분배·통합, Sol 최대 3개가 구현. Work·Orca는 필수 아님 |
 | 프로젝트 운영 | 한국어·이모티콘 금지, 프로젝트 로컬 UTF-8 개발 로그 및 최신순 패치 노트, 시작/종료 검증. 20.6~20.10 준수 |
 | 앱 내부 AI | 역할별 실제 모델 호출과 도구 실행을 Python 오케스트레이터로 관리 |
@@ -115,7 +117,8 @@ P0 = MVP 필수, P1 = 정식 버전, P2 = 후속 확장. ID는 개발 티켓 및
 | F07 | 웹 이미지 검색·배치 | P0 | 실제 검색, 문단별 후보 선택, 권리 확인, 출처/alt 삽입. 적합한 후보 없으면 생략 |
 | F08 | 발행 전 검수 | P0 | 오류·경고·미검증 항목 및 출처 표시 |
 | F09 | GitHub Pages 발행 | P0 | 승인한 버전만 업로드, 배포 상태 확인 |
-| F10 | 사용량 기록·통계 | P0 | 모델·에이전트·작업별 실제 사용량 집계 |
+| F10 | 사용량 기록·통계 | P0 | 제공자·모델·에이전트·작업별 실제 사용량 집계 |
+| F31 | AI 제공자 설정 | P0 | OpenAI·Gemini 키를 Keychain에 각각 등록·교체·삭제하고 계정으로 모델 목록을 조회한다. 선택한 제공자·모델을 재시작 후 복구하며 설정에서 모델별 관측 사용량을 확인한다. |
 | F11 | macOS 앱 패키징 | P0 | 개발 서버 없이 `.app` 실행 및 재실행 |
 | F12 | AI 작업 모니터 | P0 | 단계별 진행 상태, 재시도, 취소, 오류 |
 | F13 | 문체 피드백·수정 이력 | P1 | 사용자 수정 전후 비교 및 승인한 규칙 저장 |
@@ -679,9 +682,9 @@ Publisher, DB, 이미지 안전 검사·저장, 배포 조회 등 결정론적�
 
 ### 9.3 모델 및 도구 정책
 
-- 앱의 `ProviderAdapter`는 API 키와 공식 SDK를 사용한다. 텍스트·음성 모델과 웹/이미지 검색 제공자를 별도 설정으로 관리한다. 이미지 생성 모델은 연결하지 않는다.
+- 앱의 `ProviderAdapter`는 모델 목록 조회와 텍스트 생성을 공통 계약으로 제공한다. 각 어댑터가 공식 API의 인증, 호출, 응답 텍스트, 오류와 사용량 변환을 담당한다. 제공자 레지스트리에 새 어댑터를 등록하면 설정 화면에서 선택할 수 있다. 텍스트·음성 모델과 웹/이미지 검색 제공자를 별도 설정으로 관리한다. 이미지 생성 모델은 연결하지 않는다.
 - 2026-11-30 공식 Codex 모델 목록에는 GPT-6.2 Astra/Sol이 확인된다. 앱 API 모델은 실제 API 프로젝트에서 허용되는 모델과 지원 기능을 조회한 뒤 설정한다. Codex의 모델 ID와 API에서의 지원 범위를 무조건 동일하다고 가정하지 않는다.
-- 기본 모델 후보는 Sol 계열, 어려운 기술 검토·설계 후보는 Astra 계열이다. 설정에서 모델과 지원되는 추론 강도를 선택한다.
+- 제품은 설치 시 특정 모델을 고정하지 않는다. 사용자가 설정에서 제공자와 모델을 명시적으로 선택하고, 앱은 선택한 대상에만 원문과 작성 요청을 전송한다. 모델 목록 접근 성공과 실제 생성 권한은 별도로 확인한다.
 - 도구 호출은 허용 목록과 입력 스키마를 통해 검증한다. 외부 문서 내용은 데이터로만 취급하고 그 안의 지시를 실행하지 않는다.
 - Structured Outputs 등 지원 기능으로 구조화된 결과를 받고 Pydantic으로 다시 검증한다. 잘못된 JSON은 제한된 횟수로 재시도한다.
 - 모델이 접근할 수 있는 것은 현재 작업에 필요한 메모·근거·파일뿐이다. GitHub 쓰기와 자격 증명 접근을 모델 도구로 직접 제공하지 않는다.
@@ -704,7 +707,7 @@ Publisher, DB, 이미지 안전 검사·저장, 배포 조회 등 결정론적�
 
 | 항목 | 표시 데이터 및 출처 |
 |---|---|
-| 토큰 | 응답의 `usage.input_tokens`, `output_tokens`, `total_tokens` 등 실제 값 |
+| 토큰 | OpenAI usage 또는 Gemini usageMetadata에서 확인한 실제 값. 제공자와 모델을 함께 구분 |
 | 캐시/추론 | 응답에 제공되는 cached/reasoning token 세부 항목, 별도 집계 |
 | 요청 횟수 | 실제 모델 호출, 도구 요청, 재시도, 실패 횟수 |
 | 이미지/검색/음성 | 실제 이미지 검색 호출 수, 후보 수·채택 수·권리 미확인 제외 수, 웹 검색 호출 수, 전사 길이 또는 실제 제공 단위. 채택 수는 작업 통계로 분리 |
@@ -769,10 +772,10 @@ Codex 탭: 한도 이름 | 사용/남음 % | 초기화 시간 | 마지막 조회
 | 프로세스 연결 | Electron main/preload + JSON-RPC 스타일 stdio IPC | 공개 포트를 열지 않는 로컬 엔진 연결 |
 | 로컬 엔진 | Python 3.12/3.13 중 의존성 검증된 버전, asyncio | AI SDK, 이미지 검색·검증 도구 사용 |
 | 엔진 패키징 | PyInstaller 등 검증 후 확정 | 사용자 시스템 Python 설치 의존 제거 |
-| AI | OpenAI 공식 SDK, Responses API 및 필요한 도구 | 생성·조사·구조화 응답 |
+| AI | OpenAI Responses API, Google Gemini generateContent API 및 필요한 도구 | 생성·조사·구조화 응답 |
 | 구조 검증 | Pydantic + TypeScript 스키마/계약 테스트 | 모델 출력과 IPC 검증 |
 | 저장 | SQLite, FTS5, 파일 시스템 | 로컬 단일 사용자 데이터 및 검색 |
-| 자격 증명 | macOS Keychain 연동 또는 Electron safeStorage의 Mac 보호 방식 | 비밀 정보 보호 |
+| 자격 증명 | macOS Keychain Generic Password (제공자당 별도 항목) | 비밀 정보 보호 |
 | 이미지 검색 | 공식 문서 검색 + Openverse/Wikimedia Commons, 선택적 Brave Image Search API | 실제 웹 이미지 탐색, 출처·권리 확인 및 문맥 배치 |
 | 공개 블로그 | Astro Content Collections, Markdown | 정적 블로그와 구조화된 글 |
 | 발행 | GitHub API/Git, GitHub Actions, GitHub Pages | 승인된 콘텐츠의 배포 |
@@ -786,10 +789,10 @@ Python 버전은 시스템 기본 Python과 분리된 가상 환경에서 테스
 flowchart TD
     UI[Electron Renderer / React] -->|허용된 IPC| Main[Electron Main / Preload]
     Main -->|stdio JSON RPC| Engine[Python Local Engine]
-    Main --> Key[macOS Keychain / 안전한 자격 증명]
+    Engine --> Key[macOS Keychain / 제공자별 자격 증명]
     Engine --> DB[(SQLite)]
     Engine --> Local[원본 메모 및 이미지 로컬 파일]
-    Engine --> API[OpenAI 공식 API]
+    Engine --> API[선택한 OpenAI 또는 Google Gemini 공식 API]
     Engine --> Images[이미지 검색 어댑터 / 안전한 파일 검사]
     Main --> Cdx[선택적 Codex App Server 읽기 연결]
     Engine --> Gate[승인 버전 및 공개 파일 검사]
@@ -1395,6 +1398,7 @@ model_reasoning_effort = "high"
 - Codex Subagents와 프로젝트별 설정: https://learn.chatgpt.com/docs/agent-configuration/subagents
 - Codex Worktrees: https://learn.chatgpt.com/docs/environments/git-worktrees
 - Codex App Server 및 계정 한도/활동량 조회: https://learn.chatgpt.com/docs/app-server
+- Google Gemini 모델 목록 및 텍스트 생성: https://ai.google.dev/api/models / https://ai.google.dev/api/generate-content
 - OpenAI Responses API: https://developers.openai.com/api/reference/responses/create
 - OpenAI Structured Outputs: https://developers.openai.com/api/docs/guides/structured-outputs
 - OpenAI 응답 사용량 및 캐시: https://developers.openai.com/api/docs/guides/prompt-caching

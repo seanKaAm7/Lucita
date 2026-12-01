@@ -17,3 +17,5 @@
 - T04b (총괄, 완료): IPC 통합, 작성 설정 UI, 실제 마이그레이션·회귀·화면 검수.
 
 T00b~T04b 증빙은 walkthrough.md의 단계 1 첫 구현 참조. 다음 T00c는 원본 버전과 첨부 사용 목적, 구조화 초안·블록 편집 및 사용량 이벤트의 계약을 확정하는 작업이다.
+
+- T05a (총괄·Frontend·Backend·Automation, 진행): OpenAI·Google Gemini, macOS Keychain, 설정·모델 조회/선택, 실제 생성 경로와 모델별 관측 사용량. 계약 docs/ai-contract.md. 이전 T00c와 독립해 우선 통합한다.
