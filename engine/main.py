@@ -5,12 +5,13 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+import ai_service
 import library
 import writing
 from errors import RequestError
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 LEGACY_METHODS = {
     "notes.get": "library.get",
     "notes.save": "library.save",
@@ -25,15 +26,19 @@ def initialize_database(database):
         version, = database.execute("PRAGMA user_version").fetchone()
         if version == SCHEMA_VERSION:
             return
-        if version != 0:
+        if version not in (0, 1):
             raise sqlite3.DatabaseError("unsupported schema version")
-        library.initialize(database)
-        writing.initialize(database)
-        writing.init_request(database, library.LEGACY_ID)
+        if version == 0:
+            library.initialize(database)
+            writing.initialize(database)
+            writing.init_request(database, library.LEGACY_ID)
+        ai_service.initialize(database)
         database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
 def invoke(database, method, params):
+    if method.startswith("ai."):
+        return ai_service.invoke(database, method, params)
     if method == "system.health":
         if params:
             raise RequestError("INVALID_PARAMS", "요청 매개변수를 확인하세요.")

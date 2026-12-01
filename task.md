@@ -18,4 +18,6 @@
 
 T00b~T04b 증빙은 walkthrough.md의 단계 1 첫 구현 참조. 다음 T00c는 원본 버전과 첨부 사용 목적, 구조화 초안·블록 편집 및 사용량 이벤트의 계약을 확정하는 작업이다.
 
-- T05a (총괄·Frontend·Backend·Automation, 진행): OpenAI·Google Gemini, macOS Keychain, 설정·모델 조회/선택, 실제 생성 경로와 모델별 관측 사용량. 계약 docs/ai-contract.md. 이전 T00c와 독립해 우선 통합한다.
+- T05a (총괄·Frontend·Backend·Automation, 구현 완료): OpenAI·Google Gemini 어댑터, macOS Keychain, 연결 테스트와 모델 선택, AI 초안 생성, 모델별 관측 사용량. 패키지 회귀 및 오프라인 합성 응답을 검증했다. [AI 계약](docs/ai-contract.md) · [실행 증빙](walkthrough.md)
+- T05a 실계정 인수 확인 (대기): 사용자 승인 후 각 제공자에서 실제 키로 연결 테스트와 한국어 초안 생성을 확인한다.
+- 다음 개발 티켓은 T00c다. 원본·작성 조건과 연결된 구조화 초안의 영속 저장, 첨부 사용 목적과 블록 편집 계약을 확정한다.

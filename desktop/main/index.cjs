@@ -7,6 +7,7 @@ const { Engine } = require('./engine.cjs');
 const entry = path.join(__dirname, '../renderer-dist/index.html');
 const modes = new Set(['system', 'light', 'dark']);
 let engine;
+let stopAI;
 let window;
 function openEditor() {
   window = new BrowserWindow({ width: 1080, height: 800, minWidth: 540, minHeight: 500,
@@ -50,9 +51,11 @@ app.whenReady().then(() => {
   }
   const db = path.join(profile, 'devlog.sqlite3');
   const localPython = path.join(app.getAppPath(), '.venv-build/bin/python');
-  engine = app.isPackaged
+  const createEngine = () => app.isPackaged
     ? new Engine(path.join(process.resourcesPath, 'engine/devlog-engine'), ['--db', db])
     : new Engine(fs.existsSync(localPython) ? localPython : 'python3', [path.join(app.getAppPath(), 'engine/main.py'), '--db', db]);
+  engine = createEngine();
+  stopAI = require('./ai-ipc.cjs').registerAI(register, createEngine);
   require('./writing-ipc.cjs').registerWriting(register, engine);
   register('notes.get', () => engine.request('notes.get'));
   register('notes.save', (text, expectedRevision) => {
@@ -78,4 +81,4 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (!window) openEditor(); });
 });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => engine?.stop());
+app.on('will-quit', () => { stopAI?.(); engine?.stop(); });

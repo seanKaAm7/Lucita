@@ -1,0 +1,108 @@
+.ai-settings .document { min-block-size: auto; }
+
+.ai-settings-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.ai-settings-heading button { flex: none; }
+
+.ai-section {
+  display: grid;
+  gap: 16px;
+  padding-block-start: 20px;
+  border-block-start: 1px solid var(--line);
+}
+
+.ai-section h2 {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.ai-setting-row {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 0.875rem;
+}
+
+.ai-setting-row > label { padding-block-start: 8px; }
+
+.ai-control-group {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+}
+
+.ai-settings-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-inline-size: 0;
+}
+
+.ai-current-model {
+  flex: 1 1 150px;
+  min-inline-size: 0;
+  color: var(--secondary-ink);
+  overflow-wrap: anywhere;
+}
+
+.ai-settings input {
+  flex: 1 1 180px;
+  min-inline-size: 0;
+  min-block-size: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+  caret-color: var(--accent);
+}
+
+.ai-settings input::placeholder { color: var(--secondary-ink); }
+
+.ai-settings input:disabled { background: var(--disabled-surface); }
+
+.ai-settings select { max-inline-size: 100%; }
+
+.ai-usage-scroll { min-inline-size: 0; overflow-x: auto; }
+
+.ai-usage-table {
+  inline-size: 100%;
+  min-inline-size: 470px;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-usage-table th, .ai-usage-table td {
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--line);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.ai-usage-table thead th { color: var(--secondary-ink); font-weight: 600; }
+
+.ai-usage-table th:first-child { inline-size: 42%; padding-inline-start: 0; text-align: start; }
+
+.ai-usage-table tbody th { white-space: normal; overflow-wrap: anywhere; }
+
+.ai-usage-table th small {
+  display: block;
+  color: var(--secondary-ink);
+  font-size: inherit;
+  font-weight: 400;
+}
+
+@media (max-width: 540px) {
+  .ai-setting-row { grid-template-columns: minmax(0, 1fr); }
+  .ai-setting-row > label { padding-block-start: 0; }
+}

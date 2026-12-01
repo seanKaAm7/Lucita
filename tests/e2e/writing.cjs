@@ -7,7 +7,7 @@ const os = require('node:os');
 
 const exe = path.resolve('release/mac-arm64/DevLog Agent.app/Contents/MacOS/DevLog Agent');
 const original = '이전 버전의 공부 기록\n참조와 복사 차이를 다시 살펴봤다.';
-const shots = path.resolve('docs/design-review/stage1');
+const shots = path.resolve('.devlog-local/e2e/writing');
 async function seed(profile) {
   const db = path.join(profile, 'devlog.sqlite3');
   const oldEngine = path.resolve('.devlog-local/stage0/DevLog Agent.app/Contents/Resources/engine/devlog-engine');

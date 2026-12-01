@@ -1,3 +1,5 @@
+import type { AIBridge } from "./ai-bridge";
+
 export type ThemeMode = "system" | "light" | "dark";
 
 export interface SavedNote {
@@ -25,6 +27,7 @@ export interface DraftPreview {
 }
 
 interface DevLogBridge {
+  ai: AIBridge;
   getNote(): Promise<SavedNote>;
   saveNote(text: string, expectedRevision: number): Promise<SavedNote>;
   preview(revision: number): Promise<DraftPreview>;

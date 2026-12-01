@@ -1,6 +1,15 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('devlog', {
+  ai: {
+    settings: () => ipcRenderer.invoke('ai.settings', {}),
+    usage: () => ipcRenderer.invoke('ai.usage', {}),
+    saveKey: params => ipcRenderer.invoke('ai.saveKey', params),
+    removeKey: params => ipcRenderer.invoke('ai.removeKey', params),
+    select: params => ipcRenderer.invoke('ai.select', params),
+    test: params => ipcRenderer.invoke('ai.test', params),
+    generate: params => ipcRenderer.invoke('ai.generate', params),
+  },
   listNotes: () => ipcRenderer.invoke('library.list', {}),
   createNote: () => ipcRenderer.invoke('library.create', {}),
   readNote: (params) => ipcRenderer.invoke('library.get', params),

@@ -96,6 +96,8 @@ select:disabled {
   min-inline-size: 106px;
 }
 
+.ai-settings-button { flex: none; white-space: nowrap; }
+
 .appearance-error {
   margin: 0;
   padding: 8px var(--gutter);
@@ -112,6 +114,8 @@ select:disabled {
   grid-template-columns: 208px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
+
+.app-body[hidden] { display: none; }
 
 .note-library {
   display: flex;
@@ -297,6 +301,7 @@ select:disabled {
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px 24px;
@@ -306,6 +311,7 @@ select:disabled {
 
 .feedback {
   display: flex;
+  flex: 1 1 148px;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
@@ -334,6 +340,34 @@ select:disabled {
 .save-status[data-tone="error"], .preview-error { color: var(--error); }
 
 .preview-error { flex-basis: 100%; }
+
+.editor-commands {
+  display: grid;
+  gap: 6px;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
+
+.editor-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+
+.ai-generation-target {
+  max-inline-size: 420px;
+  margin: 0;
+  margin-inline-start: auto;
+  color: var(--secondary-ink);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.draft-metadata { overflow-wrap: anywhere; }
 
 .retry, .primary {
   border-radius: var(--radius);

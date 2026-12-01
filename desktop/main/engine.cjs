@@ -24,7 +24,7 @@ class Engine {
     this.child.stdin.on('error', disconnected);
     this.disconnect = disconnected;
   }
-  request(method, params = {}) {
+  request(method, params = {}, timeoutMs = 15000) {
     if (this.closed) return Promise.reject(new Error('ENGINE_OFFLINE'));
     const id = randomUUID();
     return new Promise((resolve, reject) => {
@@ -33,7 +33,7 @@ class Engine {
         this.pending.delete(id);
         fn(value);
       };
-      const timer = setTimeout(() => done(reject, new Error('ENGINE_TIMEOUT')), 15000);
+      const timer = setTimeout(() => done(reject, new Error('ENGINE_TIMEOUT')), timeoutMs);
       this.pending.set(id, {resolve: value => done(resolve, value), reject: err => done(reject, err)});
       this.child.stdin.write(JSON.stringify({id, method, params}) + '\n', error => {
         if (error) done(reject, error);

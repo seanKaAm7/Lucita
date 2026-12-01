@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type SetStateAction } from "react";
 import { createRoot } from "react-dom/client";
+import { AISettings } from "./AISettings";
+import { aiErrorMessage, providerLabel, type AIDraft, type AISettings as Settings } from "./ai-bridge";
 import { isConflict, type DraftPreview, type LibraryNote, type NoteSummary, type SavedNote, type ThemeMode } from "./bridge";
 import { NoteLibrary } from "./NoteLibrary";
 import { useNote } from "./useNote";
 import { useTheme } from "./useTheme";
 import { VersionHistory } from "./VersionHistory";
 import WritingSettings from "./WritingSettings";
+import { writing } from "./writing-bridge";
 import "./styles.css";
 
 const ACTIVE_NOTE_KEY = "devlog.activeNoteId";
@@ -31,6 +34,9 @@ interface NoteEditorHandle {
 
 function App() {
   const appearance = useTheme();
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [settingsError, setSettingsError] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [notes, setNotes] = useState<NoteSummary[] | null>(null);
   const [noteId, setNoteId] = useState<string | null>(null);
   const [libraryFailed, setLibraryFailed] = useState(false);
@@ -40,6 +46,8 @@ function App() {
   const transition = useRef(false);
   const libraryRequest = useRef(0);
   const focusNextNote = useRef(false);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const settingsRequest = useRef(0);
 
   const refresh = useCallback(async () => {
     const request = ++libraryRequest.current;
@@ -55,6 +63,25 @@ function App() {
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  const refreshSettings = useCallback(async () => {
+    const request = ++settingsRequest.current;
+    setSettingsError("");
+    try {
+      const summary = await window.devlog.ai.settings();
+      if (request === settingsRequest.current) setSettings(summary);
+    } catch (error) {
+      if (request === settingsRequest.current) setSettingsError(aiErrorMessage(error, "AI 설정을 불러오지 못했어요."));
+    }
+  }, []);
+
+  useEffect(() => { void refreshSettings(); }, [refreshSettings]);
+
+  function updateSettings(next: SetStateAction<Settings | null>) {
+    settingsRequest.current += 1;
+    setSettings(next);
+    setSettingsError("");
+  }
 
   async function changeNote(targetId?: string) {
     if (transition.current || targetId === noteId) return;
@@ -116,6 +143,19 @@ function App() {
             <option value="light">라이트</option>
             <option value="dark">다크</option>
           </select>
+          <button
+            type="button"
+            className="retry ai-settings-button"
+            ref={settingsButton}
+            aria-expanded={settingsOpen}
+            onClick={() => {
+              setSettingsOpen(true);
+              void refreshSettings();
+            }}
+            disabled={settingsOpen}
+          >
+            AI 설정
+          </button>
         </div>
       </header>
 
@@ -123,7 +163,7 @@ function App() {
         <p className="appearance-error" role="alert">외관 설정을 읽거나 저장하지 못했어요. 다시 선택해 주세요.</p>
       )}
 
-      <div className="app-body">
+      <div className="app-body" hidden={settingsOpen}>
         <NoteLibrary
           notes={notes}
           selectedId={noteId}
@@ -134,13 +174,25 @@ function App() {
           onCreate={() => void changeNote()}
         />
         {noteId ? (
-          <NoteEditor key={noteId} ref={editor} noteId={noteId} focusOnLoad={focusNextNote.current} onStored={refresh} />
+          <NoteEditor key={noteId} ref={editor} noteId={noteId} focusOnLoad={focusNextNote.current} onStored={refresh} aiSettings={settings} />
         ) : (
           <main className="workspace">
             {notes?.length === 0 && <p className="panel-status">새 글을 만들면 메모를 작성할 수 있어요.</p>}
           </main>
         )}
       </div>
+      {settingsOpen && (
+        <AISettings
+          settings={settings}
+          error={settingsError}
+          onRefresh={() => void refreshSettings()}
+          onChange={updateSettings}
+          onClose={() => {
+            setSettingsOpen(false);
+            requestAnimationFrame(() => settingsButton.current?.focus());
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -149,20 +201,35 @@ interface NoteEditorProps {
   noteId: string;
   focusOnLoad: boolean;
   onStored: () => void;
+  aiSettings: Settings | null;
   ref: Ref<NoteEditorHandle>;
 }
 
-function NoteEditor({ noteId, focusOnLoad, onStored, ref }: NoteEditorProps) {
+function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, ref }: NoteEditorProps) {
   const note = useNote(noteId, onStored);
   const input = useRef<HTMLTextAreaElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
+  const draftHeading = useRef<HTMLHeadingElement>(null);
   const previewInFlight = useRef(false);
+  const generationInFlight = useRef(false);
+  const active = useRef(true);
   const [preview, setPreview] = useState<DraftPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [viewError, setViewError] = useState("");
   const [history, setHistory] = useState(false);
   const [openingHistory, setOpeningHistory] = useState(false);
+  const [generatingTarget, setGeneratingTarget] = useState<string | null>(null);
+  const [draft, setDraft] = useState<(AIDraft & { revision: number }) | null>(null);
+  const [draftOpen, setDraftOpen] = useState(false);
   const didFocus = useRef(false);
+  const selection = aiSettings?.selection;
+  const target = aiSettings?.providers.find((entry) => entry.id === selection?.provider);
+  const generating = generatingTarget !== null;
+
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   useEffect(() => {
     if (focusOnLoad && note.saved && !didFocus.current) {
@@ -186,7 +253,7 @@ function NoteEditor({ noteId, focusOnLoad, onStored, ref }: NoteEditorProps) {
   }
 
   async function openPreview() {
-    if (previewInFlight.current || openingHistory || note.isComposing.current || !note.currentText.current.trim()) return;
+    if (previewInFlight.current || generationInFlight.current || openingHistory || note.isComposing.current || !note.currentText.current.trim()) return;
     if (!canLeaveWritingSettings()) return;
     previewInFlight.current = true;
     setPreviewing(true);
@@ -215,7 +282,7 @@ function NoteEditor({ noteId, focusOnLoad, onStored, ref }: NoteEditorProps) {
   }
 
   async function openHistory() {
-    if (openingHistory || previewInFlight.current || note.isComposing.current) return;
+    if (openingHistory || previewInFlight.current || generationInFlight.current || note.isComposing.current) return;
     setOpeningHistory(true);
     setViewError("");
     const stored = await note.save();
@@ -223,9 +290,51 @@ function NoteEditor({ noteId, focusOnLoad, onStored, ref }: NoteEditorProps) {
     setOpeningHistory(false);
   }
 
+  function showDraft() {
+    setDraftOpen(true);
+    requestAnimationFrame(() => draftHeading.current?.focus());
+  }
+
+  async function generateDraft() {
+    if (!selection || !target?.hasKey || generationInFlight.current || previewInFlight.current ||
+        openingHistory || note.isComposing.current || !note.currentText.current.trim()) return;
+    if (!canLeaveWritingSettings()) return;
+    generationInFlight.current = true;
+    setGeneratingTarget(`${target.label} · ${selection.model}`);
+    setViewError("");
+
+    try {
+      const stored = await note.save();
+      if (!active.current || !stored?.text.trim()) return;
+      const request = await writing.getRequest({ noteId });
+      if (!active.current) return;
+      if (!matchesEditor(stored)) {
+        setViewError("메모가 바뀌었어요. 저장된 내용을 확인한 뒤 다시 시도해 주세요.");
+        return;
+      }
+      if (!canLeaveWritingSettings()) return;
+      const result = await window.devlog.ai.generate({
+        noteId,
+        revision: stored.revision,
+        requestRevision: request.revision,
+        provider: selection.provider,
+        model: selection.model,
+      });
+      if (!active.current) return;
+      setDraft({ ...result, revision: stored.revision });
+      if (matchesEditor(stored)) showDraft();
+    } catch (error) {
+      if (active.current) setViewError(aiErrorMessage(error, "AI 초안을 만들지 못했어요. 다시 시도해 주세요."));
+    } finally {
+      generationInFlight.current = false;
+      if (active.current) setGeneratingTarget(null);
+    }
+  }
+
   function returnToNote() {
     setPreview(null);
     setHistory(false);
+    setDraftOpen(false);
     requestAnimationFrame(() => input.current?.focus());
   }
 
@@ -252,22 +361,23 @@ function NoteEditor({ noteId, focusOnLoad, onStored, ref }: NoteEditorProps) {
     status = "아직 메모를 저장하지 못했어요.";
     statusTone = "error";
   } else if (note.saving) {
-    status = "로컬에 저장 중…";
+    status = draftOpen ? "원본 메모를 로컬에 저장 중…" : "로컬에 저장 중…";
   } else if (note.dirty) {
-    status = "저장 대기 중";
+    status = draftOpen ? "원본 메모 저장 대기 중" : "저장 대기 중";
   } else if (note.saved.revision > 0) {
-    status = "로컬에 저장됨";
+    status = draftOpen ? "원본 메모가 로컬에 저장됨" : "로컬에 저장됨";
     statusTone = "saved";
   }
 
   const hasNoteText = Boolean(note.text.trim());
   const viewDisabled = !note.saved || note.tooLong || note.composing ||
-    note.saveError === "conflict" || previewing || openingHistory;
+    note.saveError === "conflict" || previewing || openingHistory || generating;
+  const viewing = preview !== null || history || draftOpen;
 
   return (
     <div className="editor-shell">
       <main className="workspace">
-        <section className="document" hidden={preview !== null || history} aria-labelledby="note-heading">
+        <section className="document" hidden={viewing} aria-labelledby="note-heading">
           <header className="document-header note-heading">
             <h1 id="note-heading">{hasNoteText ? "작업 메모" : "새 글"}</h1>
             <button type="button" className="retry" disabled={viewDisabled} onClick={() => void openHistory()}>메모 이력</button>
@@ -306,6 +416,16 @@ function NoteEditor({ noteId, focusOnLoad, onStored, ref }: NoteEditorProps) {
             <pre className="markdown" tabIndex={0} aria-label="Markdown 원문">{preview.markdown}</pre>
           </section>
         )}
+        {draftOpen && draft && (
+          <section className="document" aria-labelledby="ai-draft-heading">
+            <header className="document-header">
+              <h1 id="ai-draft-heading" ref={draftHeading} tabIndex={-1}>AI 초안</h1>
+              <p className="draft-metadata">{providerLabel(aiSettings?.providers, draft.provider)} · {draft.model} · 원본 메모 버전 {draft.revision}</p>
+              <p>이 초안은 임시로 표시되며, 다른 메모를 열거나 앱을 닫으면 사라집니다.</p>
+            </header>
+            <pre className="markdown" tabIndex={0} aria-label="AI 초안 Markdown 원문">{draft.markdown}</pre>
+          </section>
+        )}
         {history && note.saved && (
           <VersionHistory
             noteId={noteId}
@@ -334,12 +454,33 @@ function NoteEditor({ noteId, focusOnLoad, onStored, ref }: NoteEditorProps) {
             )}
           </div>
 
-          {preview || history ? (
+          {viewing ? (
             <button type="button" className="primary" disabled={note.saving} onClick={returnToNote}>메모 편집</button>
           ) : (
-            <button type="button" className="primary" disabled={viewDisabled || !hasNoteText} onClick={() => void openPreview()}>
-              {previewing ? "미리보기 만드는 중…" : "모의 미리보기"}
-            </button>
+            <div className="editor-commands">
+              <div className="editor-buttons">
+                {draft && <button type="button" className="retry" disabled={viewDisabled} onClick={showDraft}>AI 초안 보기</button>}
+                <button type="button" className="retry" disabled={viewDisabled || !hasNoteText} onClick={() => void openPreview()}>
+                  {previewing ? "미리보기 만드는 중…" : "모의 미리보기"}
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  aria-describedby="ai-generation-target"
+                  disabled={viewDisabled || !hasNoteText || !target?.hasKey}
+                  onClick={() => void generateDraft()}
+                >
+                  {generating ? "AI 초안 만드는 중…" : "AI 초안 만들기"}
+                </button>
+              </div>
+              <p className="ai-generation-target" id="ai-generation-target" role="status">
+                {generatingTarget
+                  ? `${generatingTarget}에서 AI 초안을 만드는 중이에요.`
+                  : selection && target?.hasKey
+                  ? `저장한 메모와 작성 조건을 ${target.label} · ${selection.model}에 전송합니다.`
+                  : "AI 설정에서 API 키를 등록하고 모델을 선택하세요."}
+              </p>
+            </div>
           )}
         </div>
       </footer>
