@@ -57,6 +57,8 @@ app.whenReady().then(() => {
   engine = createEngine();
   stopAI = require('./ai-ipc.cjs').registerAI(register, createEngine);
   require('./writing-ipc.cjs').registerWriting(register, engine);
+  require('./attachment-ipc.cjs').registerAttachments(register, engine, () =>
+    dialog.showOpenDialog(window, {title:'첨부 파일 선택', properties:['openFile']}));
   register('notes.get', () => engine.request('notes.get'));
   register('notes.save', (text, expectedRevision) => {
     if (typeof text !== 'string' || text.length > 200000 || [...text].length > 100000) throw new Error('INVALID_PARAMS');

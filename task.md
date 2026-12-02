@@ -26,3 +26,6 @@ T00b~T04b 증빙은 walkthrough.md의 단계 1 첫 구현 참조. 다음 T00c는
 - T03c (Automation, 완료): 패키지에서 초안 수정·메모 전환·재실행 복구 검증.
 - T04c (총괄, 완료): IPC 통합, 기존 메모와 AI 설정 회귀, Impeccable 화면 검수.
 - T00d (다음): 첨부 파일 가져오기와 블록 문서 변환의 실행 스키마·fixture를 확정하고 위 후속 계약을 구현한다.
+
+- T00d 계약 확정. 자료 등록·목록·용도·삭제와 Markdown 블록 왕복 예시를 docs/draft-contract.md 및 contracts/fixtures/attachment-blocks.json에 기록했다.
+- T01d~T04d 진행 중. renderer의 첨부·블록 편집, 엔진의 비공개 파일 보관과 생성 입력, 독립 패키지 E2E, 총괄 IPC·통합 검증으로 분담했다.

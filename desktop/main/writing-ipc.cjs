@@ -3,6 +3,7 @@ const { oneOf: commands, $defs: definitions } = require('../../contracts/schemas
 function accepts(rule, value) {
   if (rule.$ref) return accepts(definitions[rule.$ref.slice('#/$defs/'.length)], value);
   if (rule.anyOf) return rule.anyOf.some(option => accepts(option, value));
+  if (rule.enum && !rule.enum.includes(value)) return false;
   switch (rule.type) {
     case 'null': return value === null;
     case 'boolean': return typeof value === 'boolean';

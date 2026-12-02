@@ -29,3 +29,21 @@ DB 버전 3은 기존 버전 0~2를 순차 이전한다. drafts 테이블과 색
 - 부분 AI 수정은 문서 revision과 대상 블록 ID를 고정한 제안으로 저장한다. 수락 전 원문을 유지하며 수락 시 현재 revision과 고정 상태를 다시 검사한다. 오래된 제안은 CONFLICT로 표시하고 다른 블록에 자동 적용하지 않는다.
 - Markdown에서 지원하지 않는 구문은 원문 블록으로 보존한다. 코드 펜스, 이미지 배치와 고정 상태를 왕복 검사한 뒤 블록 편집기를 연결한다.
 - 실행별 사용량 이벤트는 고유 requestId, 작업 ID, 제공자·모델, 관측 토큰, 응답 상태를 가진다. 같은 응답 재처리는 중복 집계하지 않는다. T05a의 관측 사용량 행을 이전할 때 출처가 없는 필드를 임의 생성하지 않는다.
+
+## T00d · 로컬 첨부와 Markdown 블록 입력
+
+자료 하나의 상한은 4 MiB다. Electron의 파일 선택 창은 단일 파일을 읽고, 드롭·이미지 붙여넣기는 파일 이름과 실제 바이트를 main으로 전달한다. main은 원본 경로를 제거하고 Python 엔진에 attachments.import({noteId,originalName,dataBase64})를 보낸다. 실제 형식 판정과 영구 보관은 엔진이 맡는다. 미디어 범위는 PNG·JPEG와 UTF-8 텍스트·코드다.
+
+| 브리지 | 입력 | 결과 |
+|---|---|---|
+| attachments.pick | {noteId} | attachment 또는 선택 취소 시 null |
+| attachments.add | {noteId,originalName,bytes} | attachment |
+| attachments.list | {noteId} | attachment[] |
+| attachments.update | {id,expectedRevision,purpose,placementHint} | 새 revision의 attachment |
+| attachments.remove | {id,expectedRevision} | {ok:true} |
+
+attachment 필드는 앞 절의 Attachment 정의를 따른다. 위치 메모는 최대 500자다. 생성 시 body·reference 텍스트/코드를 자료로 전달한다. 선택한 텍스트·코드의 전체 바이트 상한은 8 MiB다. 제외한 자료는 보내지 않는다. 이미지는 이 단계에서 로컬 보관과 용도·위치 지정까지 지원한다.
+
+블록 모드는 기존 Markdown 초안을 열 때 heading/code/image/paragraph/raw 원문 조각으로 나눈다. 공백 줄과 줄바꿈 형식을 보존한다. 편집 후 동일 순서로 이어 붙인 결과를 기존 drafts.save와 expectedRevision으로 저장한다. 블록 식별의 유효 범위는 현재 편집 세션이다. 영구 블록 고정, 부분 AI 수정 제안과 수락은 후속 구현에 속한다.
+
+실행용 요청 정의는 contracts/schemas/writing.json, 가져오기와 Markdown 왕복 예시는 contracts/fixtures/attachment-blocks.json에 있다.

@@ -2,6 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$comment": "단계 1 신규 IPC 요청. 기존 요청 계약은 request.json 참조.",
   "$defs": {
+  "purpose": {"type":"string","enum":["body","reference","excluded"],"maxLength":9},
+  "placementHint": {"type":"string","maxLength":500},
   "draftText": {"type":"string","maxLength":200000},
   "identifier": {
     "type": "string",
@@ -77,6 +79,9 @@
     {"title":"snapshotRequest","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"requests.snapshot"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"},"noteRevision":{"$ref":"#/$defs/revision"},"requestRevision":{"$ref":"#/$defs/revision"}},"required":["noteId","noteRevision","requestRevision"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
     {"title":"drafts.list","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"drafts.list"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"}},"required":["noteId"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
     {"title":"drafts.get","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"drafts.get"},"params":{"type":"object","properties":{"id":{"$ref":"#/$defs/identifier"}},"required":["id"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
-    {"title":"drafts.save","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"drafts.save"},"params":{"type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"expectedRevision":{"$ref":"#/$defs/version"},"markdown":{"$ref":"#/$defs/draftText"}},"required":["id","expectedRevision","markdown"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false}
+    {"title":"drafts.save","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"drafts.save"},"params":{"type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"expectedRevision":{"$ref":"#/$defs/version"},"markdown":{"$ref":"#/$defs/draftText"}},"required":["id","expectedRevision","markdown"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"attachments.list","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"attachments.list"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"}},"required":["noteId"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"attachments.update","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"attachments.update"},"params":{"type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"expectedRevision":{"$ref":"#/$defs/version"},"purpose":{"$ref":"#/$defs/purpose"},"placementHint":{"$ref":"#/$defs/placementHint"}},"required":["id","expectedRevision","purpose","placementHint"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"attachments.remove","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"attachments.remove"},"params":{"type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"expectedRevision":{"$ref":"#/$defs/version"}},"required":["id","expectedRevision"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false}
   ]
 }

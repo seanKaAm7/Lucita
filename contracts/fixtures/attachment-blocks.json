@@ -1,0 +1,33 @@
+{
+  "attachment": {
+    "originalName": "예제.py",
+    "purpose": "reference",
+    "placementHint": "코드 설명 뒤",
+    "text": "print(\"메모\")\n"
+  },
+  "roundTrips": [
+    {
+      "markdown": "# 예시\r\n\r\n본문\r\n\r\n~~~py\r\n# 코드 안의 제목\r\n\r\n~~~\r\n\r\n![그림](asset.png)\r\n",
+      "types": [
+        "heading",
+        "paragraph",
+        "code",
+        "image"
+      ]
+    },
+    {
+      "markdown": "\n\n> 인용\n\n~~~~\n~~~\n## 코드 안\n",
+      "types": [
+        "raw",
+        "raw",
+        "code"
+      ]
+    },
+    {
+      "markdown": "",
+      "types": [
+        "paragraph"
+      ]
+    }
+  ]
+}

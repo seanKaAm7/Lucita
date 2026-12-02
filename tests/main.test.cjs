@@ -81,3 +81,34 @@ test('단계 0 DB 마이그레이션과 Electron 허용 채널을 함께 검증�
   assert.notEqual(fresh.id,fixture.noteId);
   assert.deepEqual(await engine.request('notes.get'),fixture.legacyInput);
 });
+
+test('블록 모드가 개행, 빈 줄, 닫히지 않은 코드와 지원 밖 구문을 보존한다', async () => {
+  const {splitMarkdown} = await import('../desktop/renderer/markdown-blocks.ts');
+  const fixture = require('../contracts/fixtures/attachment-blocks.json');
+  for (const {markdown, types} of fixture.roundTrips) {
+    const blocks = splitMarkdown(markdown);
+    assert.deepEqual(blocks.map(block => block.type), types);
+    assert.equal(blocks.map(block => block.text).join(''), markdown);
+  }
+});
+
+test('파일 선택과 드롭이 동일한 바이트를 엔진으로 전달한다', async t => {
+  const fs = require('node:fs');
+  const {registerAttachments} = require('../desktop/main/attachment-ipc.cjs');
+  const {attachment} = require('../contracts/fixtures/attachment-blocks.json');
+  const folder = mkdtempSync(path.join(tmpdir(), 'devlog-attachment-'));
+  t.after(() => rmSync(folder, {recursive:true, force:true}));
+  const target = path.join(folder, attachment.originalName);
+  const bytes = Buffer.from(attachment.text);
+  fs.writeFileSync(target, bytes);
+  const handlers = new Map();
+  registerAttachments((name, fn) => handlers.set(name, fn), {request: (method, params) => ({method, params})},
+    async () => ({canceled:false, filePaths:[target]}));
+  const picked = await handlers.get('attachments.pick')({noteId:'legacy'});
+  const dropped = handlers.get('attachments.add')({noteId:'legacy',originalName:attachment.originalName,bytes});
+  assert.deepEqual(picked, dropped);
+  assert.deepEqual(picked, {method:'attachments.import', params:{
+    noteId:'legacy', originalName:attachment.originalName, dataBase64:bytes.toString('base64')
+  }});
+  assert.throws(() => handlers.get('attachments.add')({noteId:'legacy',originalName:'../x',bytes}), /INVALID_PARAMS/);
+});
