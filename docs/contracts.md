@@ -1,4 +1,6 @@
 # T00 · 환경 검증용 계약 v1
+
+후속 초안 저장 계약은 [T00c](draft-contract.md)에 있다. AI 제공자 계약은 [T05a](ai-contract.md)에 있다.
 Electron main이 엔진 실행 인수로 --db <절대 sqlite 경로>를 전달한다. UTF-8 NDJSON, 한 요청당 응답 한 줄. 요청 {id,method,params}, 성공 {id,result}, 오류 {id,error:{code,message}}. id는 1~64자의 문자열. stdout은 프로토콜 전용. params는 아래 키만 허용한다.
 - system.health {} → {version:1,provider:"mock"}
 - notes.get {} → {text:string,revision:integer}. 최초 빈 문자열, revision 0. 스파이크는 단일 작업 메모만 지원한다.

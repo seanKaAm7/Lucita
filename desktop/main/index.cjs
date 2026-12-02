@@ -19,7 +19,7 @@ function openEditor() {
   window.webContents.on('will-attach-webview', event => event.preventDefault());
   window.webContents.on('will-prevent-unload', event => {
     const choice = dialog.showMessageBoxSync(window, {
-      type: 'warning', title: '메모 저장 확인', message: '아직 저장되지 않은 내용이 있습니다.',
+      type: 'warning', title: '저장 확인', message: '아직 저장되지 않은 내용이 있습니다.',
       buttons: ['편집 계속', '저장하지 않고 닫기'], defaultId: 0, cancelId: 0
     });
     if (choice === 1) event.preventDefault();

@@ -1,9 +1,10 @@
-"""공급자 및 모델 선택, 비밀 저장소 연결, 응답별 사용량 기록."""
+"""공급자 및 모델 선택, 비밀 저장소 연결, 생성 초안과 사용량 기록."""
 import json
 import re
 import time
 
 import ai_providers
+import drafts
 import keychain
 import library
 import writing
@@ -63,10 +64,14 @@ def generate(db, provider, adapter, params):
     # HTTP 응답을 기다리는 동안 메모 자동 저장과 다른 DB 쓰기는 계속된다.
     result = adapter.generate(keychain.get_key(provider), model, instructions, note["text"])
     with db:
+        draft_id = drafts.create(db, note_id, snapshot["snapshotId"], provider, result["model"], result["markdown"])
         db.execute("""INSERT INTO ai_usage(provider,model,input_tokens,output_tokens,total_tokens,snapshot_id,observed_at)
                       VALUES(?,?,?,?,?,?,?)""", (provider, result["model"], result["inputTokens"], result["outputTokens"],
                                                   result["totalTokens"], snapshot["snapshotId"], int(time.time())))
-    return {"provider": provider, "model": result["model"], "markdown": result["markdown"]}
+    return {
+        "provider": provider, "model": result["model"], "markdown": result["markdown"],
+        "draftId": draft_id, "noteId": note_id, "revision": drafts.INITIAL_REVISION,
+    }
 
 
 PARAMS = {

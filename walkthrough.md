@@ -45,3 +45,17 @@
 Impeccable 검사에서 자동 지적은 없었다. 실제 화면에서 두 모델의 사용량을 대조하고, 좁은 다크 창에서 ‘미제공’과 누락 응답 수를 확인했다. 초안 화면의 ‘로컬에 저장됨’이 생성 결과에도 적용되는 것으로 읽혀, 저장 대상을 ‘원본 메모’로 명시하고 임시 초안의 유지 범위를 표시했다. 키보드로 설정 진입과 편집기로 돌아갈 때의 포커스를 검사했다. 캡처의 모델명·응답·토큰은 합성 데이터다.
 
 [라이트 설정](docs/design-review/ai/fixture-settings-light.png) · [좁은 다크 설정](docs/design-review/ai/fixture-settings-narrow-dark.png) · [다크 초안](docs/design-review/ai/fixture-draft-dark.png)
+
+## T00c~T04c · 초안 영속 저장과 편집
+
+요청 9에서 원본·작성 조건 스냅샷을 참조하는 초안 저장 계약을 확정했다. 첨부의 사용 목적, 블록 문서, 부분 수정 제안과 사용량 이벤트의 후속 구현 경계를 docs/draft-contract.md에 기록했다. 현재 단계는 Markdown 초안의 생성·저장·편집·복구까지다.
+
+- 임시 macOS 키체인 옵션을 포함한 Python 엔진 테스트 46개가 모두 통과했다. 신규 6개는 v2 데이터 이전, 영구 초안 ID, 원본 및 스냅샷 보존, Unicode 길이 경계, 동시 저장 충돌, 초안과 사용량의 트랜잭션 롤백을 검사한다.
+- npm test의 IPC 3개와 개발 로그 2개가 통과했다. 신규 IPC의 빈 목록, 추가 필드 거절, 잘못된 revision과 존재하지 않는 초안 ID도 확인했다.
+- npm run package로 arm64 앱을 빌드했다. 기존 smoke/writing 시나리오에서 단계 0 이전·메모 저장·이력 복원·프리셋 고정·외관과 재실행이 통과했다.
+- ai.cjs는 원본 패키지의 신규 drafts.list를 검사하고, 제공자·Keychain만 합성으로 바꾼 격리 복제 패키지에서 양쪽 초안을 실제 SQLite에 저장했다. Markdown 편집 전 DB 불변, 명시 저장 후 revision 증가, 오래된 저장의 충돌, 다른 메모와 초안 격리, 메모 전환 및 앱 재실행 복구를 확인했다.
+- Impeccable detect는 빈 지적 목록을 반환했다. Chromium 합성 브리지에서 한글 조합 중 저장 차단, 저장 중 추가 입력 보존, 키보드 목록 진입과 선택, 설정 왕복, 375px 다크 화면과 노출된 main/footer가 각각 하나인지 확인했다. 패키지 캡처의 라이트·다크 대비와 저장 상태·작업 버튼을 직접 확인했다.
+
+개인 키나 실제 제공자 호출은 사용하지 않았다. OS VoiceOver 수동 검사, 서명·공증과 다른 macOS 버전은 미검증이다. 이번 E2E는 첨부·블록 편집·공개 발행을 실행하지 않는다.
+
+[라이트 초안 목록](docs/design-review/ai/fixture-draft-list-light.png) · [좁은 다크 초안 편집](docs/design-review/ai/fixture-draft-narrow-dark.png)

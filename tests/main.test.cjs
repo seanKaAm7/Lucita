@@ -72,6 +72,10 @@ test('단계 0 DB 마이그레이션과 Electron 허용 채널을 함께 검증�
   const key = {noteId:fixture.noteId};
   assert.deepEqual(await handlers.get('library.versions')(key),fixture.initialVersions);
   assert.deepEqual(await handlers.get('requests.get')(key),fixture.initialRequest);
+  assert.deepEqual(await handlers.get('drafts.list')(key), []);
+  assert.throws(() => handlers.get('drafts.get')({id:'missing',extra:true}), /INVALID_PARAMS/);
+  assert.throws(() => handlers.get('drafts.save')({id:'missing',expectedRevision:0,markdown:'초안'}), /INVALID_PARAMS/);
+  await assert.rejects(handlers.get('drafts.get')({id:'missing'}), /NOT_FOUND/);
   assert.throws(() => handlers.get('library.save')({...key,text:'잘못된 요청',expectedRevision:true}),/INVALID_PARAMS/);
   const fresh = await handlers.get('library.create')({});
   assert.notEqual(fresh.id,fixture.noteId);

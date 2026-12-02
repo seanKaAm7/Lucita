@@ -6,12 +6,13 @@ from contextlib import closing
 from pathlib import Path
 
 import ai_service
+import drafts
 import library
 import writing
 from errors import RequestError
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 LEGACY_METHODS = {
     "notes.get": "library.get",
     "notes.save": "library.save",
@@ -26,13 +27,15 @@ def initialize_database(database):
         version, = database.execute("PRAGMA user_version").fetchone()
         if version == SCHEMA_VERSION:
             return
-        if version not in (0, 1):
+        if version not in (0, 1, 2):
             raise sqlite3.DatabaseError("unsupported schema version")
         if version == 0:
             library.initialize(database)
             writing.initialize(database)
             writing.init_request(database, library.LEGACY_ID)
-        ai_service.initialize(database)
+        if version < 2:
+            ai_service.initialize(database)
+        drafts.initialize(database)
         database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
@@ -51,6 +54,8 @@ def invoke(database, method, params):
         )
         result.pop("id", None)
         return result
+    if method.startswith("drafts."):
+        return drafts.invoke(database, method, params)
     if method.startswith("library."):
         return library.invoke(database, method, params, writing.init_request, writing.snapshot_current_request)
     if method.startswith(("presets.", "requests.")):

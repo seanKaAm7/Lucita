@@ -1,0 +1,31 @@
+# T00c · 원본과 연결된 초안
+
+## 이번 구현
+
+AI 생성에 성공하면 Markdown 초안과 사용량을 같은 SQLite 트랜잭션으로 저장한다. 초안마다 영구 ID, 원본 메모 ID, 작성 요청 snapshotId, 제공자와 모델, 편집 revision, 생성·수정 시각을 기록한다. 같은 원본으로 다시 생성하면 새 초안으로 보관한다. 외부 요청 중에는 SQLite 쓰기 잠금을 유지하지 않는다.
+
+초안 수정은 Markdown 전체를 명시적으로 저장하는 첫 구현이다. 원본 메모의 revision과 초안의 revision은 독립적이다. 저장한 작성 요청 스냅샷을 그대로 참조하므로 이후 메모·프리셋 편집이 초안의 생성 근거를 바꾸지 않는다.
+
+| 브리지 | 엔진 메서드 | 입력과 결과 |
+|---|---|---|
+| drafts.list | drafts.list | {noteId} → summary[] |
+| drafts.get | drafts.get | {id} → draft |
+| drafts.save | drafts.save | {id,expectedRevision,markdown} → draft |
+
+summary는 {id,noteId,provider,model,revision,createdAt,updatedAt}이다. draft는 summary에 markdown과 snapshotId를 추가한다. 시각은 Unix 초 정수다. 목록은 수정 시각 내림차순, 동률이면 생성 순서 역순이다. revision은 1부터 시작한다. ID는 1~64자, Markdown은 UTF-8로 표현 가능한 최대 200000 Unicode 코드 포인트이며 빈 문자열도 저장할 수 있다.
+
+기대 revision 불일치는 CONFLICT, 없는 메모나 초안은 NOT_FOUND, 잘못된 필드는 INVALID_PARAMS다. 오류가 발생하면 이전 초안을 보존한다. ai.generate의 기존 markdown/provider/model 응답에는 draftId, noteId, revision을 추가한다. 생성 응답이 저장된 뒤 UI 연결이 끊겨도 목록에서 초안을 다시 읽을 수 있다.
+
+DB 버전 3은 기존 버전 0~2를 순차 이전한다. drafts 테이블과 색인을 추가하고 기존 메모·이력·프리셋·스냅샷·사용량을 보존한다. 새 버전으로 성공한 생성부터 영속 초안이 생긴다.
+
+## 다음 구현에 사용할 구조
+
+첨부와 블록 편집은 아래 계약을 기준으로 별도 티켓에서 구현한다. 아직 호출 가능한 IPC로 등록하지 않는다.
+
+- Attachment는 id, noteId, revision, kind, originalName, contentHash, byteSize, mediaType, purpose, placementHint, rightsStatus를 가진다. purpose는 body/reference/excluded이며 기본값은 reference다. rightsStatus는 unconfirmed/userConfirmed/verified/restricted다. 사용자 파일 선택이나 붙여넣기가 공개 권한 확인을 대신하지 않는다.
+- 첨부 파일은 앱 비공개 자료 디렉터리에 보관하고 렌더러에는 자료 ID를 전달한다. 가져올 때 실제 형식과 크기를 검사하고 원본 경로를 외부 요청이나 공개 출력에 포함하지 않는다. 먼저 임시 파일로 복사한 뒤 해시를 확인하고 DB 참조를 확정한다. 실패 시 임시 파일을 정리한다.
+- GenerationRequest는 기존 작성 스냅샷에 원본 revision, 첨부 ID·해시·revision·purpose·배치 요청, 제공자·모델을 함께 고정한다. excluded 자료는 제공자 전송에서 제외하고 reference 자료는 본문 삽입 후보에서 제외한다.
+- DraftDocument는 title, tags, ordered blocks와 문서 revision을 가진다. 각 블록은 안정적인 id, type, content, locked, sourceRefs를 가진다. type은 paragraph/heading/code/image다. sourceRefs는 실제 저장된 원본 revision·첨부·근거만 참조한다.
+- 부분 AI 수정은 문서 revision과 대상 블록 ID를 고정한 제안으로 저장한다. 수락 전 원문을 유지하며 수락 시 현재 revision과 고정 상태를 다시 검사한다. 오래된 제안은 CONFLICT로 표시하고 다른 블록에 자동 적용하지 않는다.
+- Markdown에서 지원하지 않는 구문은 원문 블록으로 보존한다. 코드 펜스, 이미지 배치와 고정 상태를 왕복 검사한 뒤 블록 편집기를 연결한다.
+- 실행별 사용량 이벤트는 고유 requestId, 작업 ID, 제공자·모델, 관측 토큰, 응답 상태를 가진다. 같은 응답 재처리는 중복 집계하지 않는다. T05a의 관측 사용량 행을 이전할 때 출처가 없는 필드를 임의 생성하지 않는다.

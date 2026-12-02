@@ -1,4 +1,4 @@
-import type { AIBridge } from "./ai-bridge";
+import type { AIBridge, AISelection } from "./ai-bridge";
 
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -26,8 +26,28 @@ export interface DraftPreview {
   revision: number;
 }
 
+export interface DraftSummary extends AISelection {
+  id: string;
+  noteId: string;
+  revision: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StoredDraft extends DraftSummary {
+  markdown: string;
+  snapshotId: string;
+}
+
+interface DraftBridge {
+  list(params: { noteId: string }): Promise<DraftSummary[]>;
+  get(params: { id: string }): Promise<StoredDraft>;
+  save(params: { id: string; expectedRevision: number; markdown: string }): Promise<StoredDraft>;
+}
+
 interface DevLogBridge {
   ai: AIBridge;
+  drafts: DraftBridge;
   getNote(): Promise<SavedNote>;
   saveNote(text: string, expectedRevision: number): Promise<SavedNote>;
   preview(revision: number): Promise<DraftPreview>;

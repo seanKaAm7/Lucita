@@ -9,10 +9,14 @@ const appBundle = path.join(root, 'release/mac-arm64/DevLog Agent.app');
 const executable = 'Contents/MacOS/DevLog Agent';
 const engine = 'Contents/Resources/engine/devlog-engine';
 const shots = path.join(root, 'docs/design-review/ai');
+const sourceNoteId = 'legacy';
 const sourceNote = '리스트 복사 실험\n바깥 리스트를 복사한 뒤 중첩 리스트를 바꿔 결과를 비교했다.';
+const editedMarkdown = '# 얕은 복사 기록\n\n저장한 초안에 중첩 리스트 비교 내용을 덧붙였다.\n';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const text = (page, value) => page.getByText(value, { exact: true });
+const draftEditor = (page) => page.getByRole('textbox', { name: 'AI 초안 Markdown 원문', exact: true });
+const savedDraftList = (page) => page.getByRole('list', { name: '저장된 초안 목록' });
 
 function launch(bundle, profile, fixture = false) {
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
@@ -46,6 +50,7 @@ async function verifyPackagedIPC(directory) {
     });
     assert.deepEqual(initial, { ids: ['gemini', 'openai'], selection: null, hasBooleanStatus: true });
     assert.deepEqual(await page.evaluate(() => window.devlog.ai.usage()), []);
+    assert.deepEqual(await listDrafts(page), []);
     const selection = { provider: 'gemini', model: 'fixture-manual-model' };
     assert.deepEqual(await page.evaluate((target) => window.devlog.ai.select(target), selection), selection);
     await assert.rejects(page.evaluate(() => window.devlog.ai.select({ provider: 'gemini', model: '' })), /INVALID_PARAMS/);
@@ -99,14 +104,111 @@ async function setTheme(page, mode) {
   await page.waitForFunction((value) => getComputedStyle(document.documentElement).colorScheme === value, mode);
 }
 
+async function captureWithoutOverflow(page, filename) {
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    `${filename}에서 문서가 창 너비를 넘습니다.`);
+  await page.screenshot({ path: path.join(shots, filename) });
+}
+
+function listDrafts(page, noteId = sourceNoteId) {
+  return page.evaluate((id) => window.devlog.drafts.list({ noteId: id }), noteId);
+}
+
+function readDraft(page, id) {
+  return page.evaluate((draftId) => window.devlog.drafts.get({ id: draftId }), id);
+}
+
+async function listProviderDraft(page, provider, model) {
+  const rows = await listDrafts(page);
+  const matches = rows.filter((row) => row.provider === provider && row.model === model);
+  assert.equal(matches.length, 1);
+  const full = await readDraft(page, matches[0].id);
+  assert.equal(full.id, matches[0].id);
+  assert.equal(full.noteId, sourceNoteId);
+  assert.equal(full.revision, 1);
+  assert.equal(matches[0].revision, 1);
+  assert.equal(full.provider, provider);
+  assert.equal(full.model, model);
+  assert.ok(Number.isInteger(full.createdAt));
+  assert.equal(full.updatedAt, full.createdAt);
+  assert.ok(full.snapshotId);
+  assert.match(full.markdown, /합성 초안입니다/);
+  return full;
+}
+
 async function generate(page, label, model) {
   await text(page, `저장한 메모와 작성 조건을 ${label} · ${model}에 전송합니다.`).waitFor();
   await button(page, 'AI 초안 만들기').click();
   await page.getByRole('heading', { name: 'AI 초안', exact: true }).waitFor();
-  assert.match(await page.getByLabel('AI 초안 Markdown 원문').textContent(), /합성 초안입니다/);
-  assert.equal(await page.locator('.draft-metadata').textContent(), `${label} · ${model} · 원본 메모 버전 1`);
-  await text(page, '원본 메모가 로컬에 저장됨').waitFor();
-  await page.getByText('이 초안은 임시로 표시되며', { exact: false }).waitFor();
+  assert.match(await draftEditor(page).inputValue(), /합성 초안입니다/);
+}
+
+async function openSavedDrafts(page) {
+  await button(page, '저장된 초안').click();
+  await page.getByRole('heading', { name: '저장된 초안', exact: true }).waitFor();
+  await page.waitForFunction(() => document.activeElement?.textContent === '저장된 초안');
+}
+
+async function chooseDraft(page, label) {
+  await savedDraftList(page).getByRole('button', { name: label }).click();
+  await draftEditor(page).waitFor();
+}
+
+async function editStoredDraft(page, openai, gemini) {
+  await openSavedDrafts(page);
+  const list = savedDraftList(page);
+  await list.waitFor();
+  assert.equal(await list.getByRole('button').count(), 2);
+  assert.match(await list.getByRole('button').first().innerText(), /Gemini · fixture-gemini/);
+  await setTheme(page, 'light');
+  await captureWithoutOverflow(page, 'fixture-draft-list-light.png');
+  await setTheme(page, 'dark');
+  await chooseDraft(page, /OpenAI · fixture-text/);
+  assert.equal(await draftEditor(page).inputValue(), openai.markdown);
+  await draftEditor(page).fill(editedMarkdown);
+
+  // 명시적으로 저장하기 전에는 DB 원본이 그대로 유지된다.
+  assert.deepEqual(await readDraft(page, openai.id), openai);
+  await button(page, '저장된 초안').click();
+  await text(page, '초안을 저장하거나 변경을 취소해 주세요.').waitFor();
+  assert.equal(await draftEditor(page).inputValue(), editedMarkdown);
+
+  await button(page, '초안 저장').click();
+  await text(page, '초안이 로컬에 저장됨').waitFor();
+  const after = await readDraft(page, openai.id);
+  assert.deepEqual(after, { ...openai, markdown: editedMarkdown, revision: 2, updatedAt: after.updatedAt });
+  assert.ok(after.updatedAt >= openai.updatedAt);
+  assert.deepEqual(await readDraft(page, gemini.id), gemini);
+
+  await assert.rejects(page.evaluate((id) => window.devlog.drafts.save({
+    id, expectedRevision: 1, markdown: '경합으로 보존되지 않아야 할 합성 편집',
+  }), openai.id), /CONFLICT/);
+  assert.deepEqual(await readDraft(page, openai.id), after);
+  return after;
+}
+
+async function verifyDraftsAfterNoteSwitch(page, storedDraft) {
+  await button(page, '메모 편집').click();
+  const library = page.getByRole('navigation', { name: '내 메모' });
+  const otherNote = '초안이 없는 별도 검수 메모';
+  await button(library, '새 글').click();
+  await page.waitForFunction(() => document.querySelector('[aria-label="메모"]')?.value === '');
+  await page.getByRole('textbox', { name: '메모', exact: true }).fill(otherNote);
+  await button(library, otherNote).waitFor();
+  const notes = await page.evaluate(() => window.devlog.listNotes());
+  const other = notes.find(({ title }) => title === otherNote);
+  assert.ok(other);
+  assert.deepEqual(await listDrafts(page, other.id), []);
+  await openSavedDrafts(page);
+  await text(page, '이 메모로 AI 초안을 만들면 여기에 저장됩니다.').waitFor();
+
+  await button(library, sourceNote.split('\n')[0]).click();
+  await page.waitForFunction((expected) => document.querySelector('[aria-label="메모"]')?.value === expected, sourceNote);
+  await assertOriginalNote(page);
+  await openSavedDrafts(page);
+  await chooseDraft(page, /OpenAI · fixture-text/);
+  assert.equal(await draftEditor(page).inputValue(), editedMarkdown);
+  assert.deepEqual(await readDraft(page, storedDraft.id), storedDraft);
 }
 
 async function verifyOfflineUI(directory) {
@@ -118,9 +220,9 @@ async function verifyOfflineUI(directory) {
   await fs.chmod(fixtureEngine, 0o700);
   await fs.mkdir(shots, { recursive: true });
 
-  const app = await launch(bundle, profile, true);
+  let app = await launch(bundle, profile, true);
   try {
-    const page = await openWindow(app, profile);
+    let page = await openWindow(app, profile);
     const editor = page.getByRole('textbox', { name: '메모', exact: true });
     await page.waitForFunction(() => document.querySelector('[aria-label="메모"]')?.readOnly === false);
     await setTheme(page, 'light');
@@ -144,6 +246,7 @@ async function verifyOfflineUI(directory) {
     await button(page, '작성 요청 저장').click();
     await text(page, '작성 요청을 저장했습니다.').waitFor();
     await generate(page, 'OpenAI', 'fixture-text');
+    const openai = await listProviderDraft(page, 'openai', 'fixture-text');
     await button(page, '메모 편집').click();
     assert.equal(await editor.inputValue(), sourceNote);
 
@@ -155,8 +258,14 @@ async function verifyOfflineUI(directory) {
     await button(page, '편집 화면으로').click();
     await setTheme(page, 'dark');
     await generate(page, 'Gemini', 'fixture-gemini');
+    const gemini = await listProviderDraft(page, 'gemini', 'fixture-gemini');
+    assert.notEqual(openai.id, gemini.id);
+    assert.equal(openai.snapshotId, gemini.snapshotId);
+    assert.equal((await listDrafts(page)).length, 2);
     await page.screenshot({ path: path.join(shots, 'fixture-draft-dark.png') });
-    assert.equal(await page.evaluate(async () => (await window.devlog.readNote({ noteId: 'legacy' })).text), sourceNote);
+    await assertOriginalNote(page);
+    const storedDraft = await editStoredDraft(page, openai, gemini);
+    await verifyDraftsAfterNoteSwitch(page, storedDraft);
 
     await openSettings(page);
     const usage = page.getByRole('table', { name: '모델별 사용량' });
@@ -171,8 +280,7 @@ async function verifyOfflineUI(directory) {
     await setTheme(page, 'dark');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(560, 700));
     await page.waitForFunction(() => innerWidth <= 560);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.screenshot({ path: path.join(shots, 'fixture-settings-narrow-dark.png') });
+    await captureWithoutOverflow(page, 'fixture-settings-narrow-dark.png');
 
     await button(page, '키 삭제').click();
     await button(page, '취소').click();
@@ -181,10 +289,29 @@ async function verifyOfflineUI(directory) {
     await button(page, '키 삭제 확인').click();
     await text(page, 'API 키를 키체인에서 삭제했어요.').waitFor();
     assert.deepEqual(await page.evaluate(async () => (await window.devlog.ai.settings()).providers.map(({ hasKey }) => hasKey)), [true, false]);
+
+    await app.close();
+    app = await launch(bundle, profile, true);
+    page = await openWindow(app, profile);
+    await assertOriginalNote(page);
+    assert.equal((await listDrafts(page)).length, 2);
+    await openSavedDrafts(page);
+    await chooseDraft(page, /OpenAI · fixture-text/);
+    assert.equal(await draftEditor(page).inputValue(), editedMarkdown);
+    assert.deepEqual(await readDraft(page, storedDraft.id), storedDraft);
+    await setTheme(page, 'dark');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(560, 700));
+    await page.waitForFunction(() => innerWidth <= 560);
+    await captureWithoutOverflow(page, 'fixture-draft-narrow-dark.png');
   } finally {
     await app.close();
   }
-  console.log('복제 패키지 합성 키 등록·교체·삭제, 연결, 실제 메모 IPC, 생성 UI, 사용량 및 외관 검증 통과');
+  console.log('복제 패키지 합성 AI 생성·초안 명시 저장·메모 전환·재실행 복구·원문 보존·사용량 및 외관 검증 통과');
+}
+
+async function assertOriginalNote(page) {
+  const note = await page.evaluate((noteId) => window.devlog.readNote({ noteId }), sourceNoteId);
+  assert.deepEqual(note, { id: sourceNoteId, text: sourceNote, revision: 1 });
 }
 
 async function run() {

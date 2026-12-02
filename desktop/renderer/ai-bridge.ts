@@ -26,6 +26,9 @@ export interface AIUsage extends AISelection {
 
 export interface AIDraft extends AISelection {
   markdown: string;
+  draftId: string;
+  noteId: string;
+  revision: number;
 }
 
 export interface AIBridge {

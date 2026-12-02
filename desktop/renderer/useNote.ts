@@ -16,7 +16,7 @@ function exceedsLimit(value: string) {
   return false;
 }
 
-export function useNote(noteId: string, onStored: () => void) {
+export function useNote(noteId: string, onStored: () => void, shortcutEnabled: boolean) {
   const [text, setText] = useState("");
   const [saved, setSaved] = useState<LibraryNote | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -145,7 +145,7 @@ export function useNote(noteId: string, onStored: () => void) {
 
   useEffect(() => {
     function handleSaveShortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || isComposing.current || event.keyCode === 229) return;
+      if (!shortcutEnabled || event.defaultPrevented || event.isComposing || isComposing.current || event.keyCode === 229) return;
       if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "s") return;
       event.preventDefault();
       void save();
@@ -163,7 +163,7 @@ export function useNote(noteId: string, onStored: () => void) {
       window.removeEventListener("keydown", handleSaveShortcut);
       window.removeEventListener("beforeunload", guardUnsavedChanges);
     };
-  }, [isSettled, save]);
+  }, [isSettled, save, shortcutEnabled]);
 
   return {
     text, saved, dirty, loadFailed, saving, saveError, composing, tooLong,

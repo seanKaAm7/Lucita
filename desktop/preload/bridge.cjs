@@ -1,6 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('devlog', {
+  drafts: {
+    list: params => ipcRenderer.invoke('drafts.list', params),
+    get: params => ipcRenderer.invoke('drafts.get', params),
+    save: params => ipcRenderer.invoke('drafts.save', params),
+  },
   ai: {
     settings: () => ipcRenderer.invoke('ai.settings', {}),
     usage: () => ipcRenderer.invoke('ai.usage', {}),
