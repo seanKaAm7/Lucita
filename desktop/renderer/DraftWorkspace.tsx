@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { providerLabel, type AIProvider } from "./ai-bridge";
-import { isConflict, type DraftSummary, type StoredDraft } from "./bridge";
+import { aiErrorMessage, providerLabel, type AIProvider, type AISelection } from "./ai-bridge";
+import { isConflict, type DraftProposal, type DraftSummary, type StoredDraft } from "./bridge";
 import { splitMarkdown, type MarkdownBlock } from "./markdown-blocks";
+import { ProposalReview } from "./ProposalReview";
 
 export const BEFORE_NOTE_CHANGE = "devlog:before-note-change";
 
@@ -9,11 +10,13 @@ interface DraftWorkspaceProps {
   noteId: string;
   initialId: string | null;
   providers: AIProvider[] | undefined;
+  selection: AISelection | null | undefined;
   shortcutEnabled: boolean;
   onClose: () => void;
 }
 
 const MAX_MARKDOWN_LENGTH = 200_000;
+const MAX_INSTRUCTION_LENGTH = 8_000;
 const formatDate = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 const blockLabels: Record<MarkdownBlock["type"], string> = {
   heading: "제목",
@@ -22,6 +25,14 @@ const blockLabels: Record<MarkdownBlock["type"], string> = {
   paragraph: "문단",
   raw: "원문",
 };
+
+type EditableBlock = MarkdownBlock & { id: string | null; locked: boolean };
+type DraftAction = "load" | "save" | "lock" | "accept" | "reject" | "rewrite";
+
+function editorBlocks(draft: StoredDraft | null, markdown: string): EditableBlock[] {
+  if (draft?.markdown === markdown && draft.blocks.length) return draft.blocks;
+  return splitMarkdown(markdown).map((block) => ({ ...block, id: null, locked: false }));
+}
 
 function exceedsMarkdownLimit(markdown: string) {
   if (markdown.length <= MAX_MARKDOWN_LENGTH) return false;
@@ -105,29 +116,62 @@ function DraftList({ noteId, providers, onClose, onOpen }: Pick<DraftWorkspacePr
   );
 }
 
-function DraftEditor({ id, noteId, providers, shortcutEnabled, onClose, onList }: DraftWorkspaceProps & {
+function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClose, onList }: DraftWorkspaceProps & {
   id: string;
   onList: () => void;
 }) {
   const [stored, setStored] = useState<StoredDraft | null>(null);
   const [markdown, setMarkdown] = useState("");
-  const [blocks, setBlocks] = useState<MarkdownBlock[] | null>(null);
+  const [blocks, setBlocks] = useState<EditableBlock[] | null>(null);
   const [selectedBlock, setSelectedBlock] = useState(0);
-  const [pending, setPending] = useState<"load" | "save" | null>("load");
+  const [pending, setPending] = useState<DraftAction | null>("load");
   const [composing, setComposing] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [message, setMessage] = useState("");
+  const [rewriteOpen, setRewriteOpen] = useState(false);
+  const [instruction, setInstruction] = useState("");
+  const [instructionComposing, setInstructionComposing] = useState(false);
+  const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   const currentStored = useRef<StoredDraft | null>(null);
   const currentMarkdown = useRef("");
-  const activeAction = useRef<"load" | "save" | null>(null);
+  const currentBlocks = useRef<EditableBlock[] | null>(null);
+  const blockIndex = useRef(0);
+  const activeAction = useRef<DraftAction | null>(null);
   const isComposing = useRef(false);
+  const isInstructionComposing = useRef(false);
   const mounted = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const proposalHeading = useRef<HTMLHeadingElement>(null);
+  const proposalToFocus = useRef<string | null>(null);
 
   const dirty = stored !== null && markdown !== stored.markdown;
   const tooLong = exceedsMarkdownLimit(markdown);
+  const block = blocks?.[selectedBlock];
+  const storedBlocks = stored?.blocks ?? [];
+  const proposals = stored?.proposals ?? [];
+  const proposal = proposals.find((item) => item.id === activeProposalId) ??
+    proposals.find((item) => item.blockId === block?.id) ?? proposals[0];
+  const proposalBlock = storedBlocks.find((item) => item.id === proposal?.blockId);
+  const target = providers?.find((provider) => provider.id === selection?.provider);
+  const canUseAI = Boolean(target?.hasKey && selection);
+  const supportedBlock = block?.type === "heading" || block?.type === "paragraph";
+  const instructionTooLong = [...instruction].length > MAX_INSTRUCTION_LENGTH;
+  const actionBlocked = dirty || pending !== null || composing || instructionComposing || conflict;
+
+  useLayoutEffect(() => {
+    if (!proposal?.id || proposalToFocus.current !== proposal.id || !proposalHeading.current) return;
+    proposalToFocus.current = null;
+    proposalHeading.current.focus();
+  }, [proposal?.id]);
+
+  function setBlockView(rows: EditableBlock[] | null, index: number) {
+    currentBlocks.current = rows;
+    blockIndex.current = index;
+    setBlocks(rows);
+    setSelectedBlock(index);
+  }
 
   function update(value: string) {
     currentMarkdown.current = value;
@@ -137,10 +181,19 @@ function DraftEditor({ id, noteId, providers, shortcutEnabled, onClose, onList }
 
   function replaceMarkdown(value: string) {
     update(value);
-    if (blocks) {
-      setBlocks(splitMarkdown(value));
-      setSelectedBlock(0);
+    if (currentBlocks.current) {
+      const selected = currentBlocks.current[blockIndex.current]?.id;
+      const rows = editorBlocks(currentStored.current, value);
+      const sameBlock = selected ? rows.findIndex((row) => row.id === selected) : -1;
+      setBlockView(rows, sameBlock >= 0 ? sameBlock : Math.min(blockIndex.current, rows.length - 1));
     }
+  }
+
+  function reflectStored(result: StoredDraft, replaceBody: boolean) {
+    if (result.id !== id || result.noteId !== noteId) throw new Error("INVALID_DRAFT");
+    currentStored.current = result;
+    setStored(result);
+    if (replaceBody) replaceMarkdown(result.markdown);
   }
 
   function updateEditor(value: string) {
@@ -155,14 +208,27 @@ function DraftEditor({ id, noteId, providers, shortcutEnabled, onClose, onList }
     let line = 0;
     const text = value.replace(/\n/g, () => endings[line++] ?? endings.at(-1) ?? "\n");
     const revised = blocks.map((block, index) => index === selectedBlock ? { ...block, text } : block);
-    setBlocks(revised);
+    setBlockView(revised, selectedBlock);
     update(revised.map((block) => block.text).join(""));
   }
 
   function toggleBlocks() {
     if (isComposing.current || activeAction.current) return;
-    setBlocks(blocks ? null : splitMarkdown(currentMarkdown.current));
-    setSelectedBlock(0);
+    setBlockView(blocks ? null : editorBlocks(currentStored.current, currentMarkdown.current), 0);
+    closeRewrite();
+  }
+
+  function closeRewrite() {
+    setRewriteOpen(false);
+    setInstruction("");
+    isInstructionComposing.current = false;
+    setInstructionComposing(false);
+  }
+
+  function selectBlock(index: number) {
+    setBlockView(currentBlocks.current, index);
+    setActiveProposalId(null);
+    closeRewrite();
   }
 
   async function load() {
@@ -175,11 +241,8 @@ function DraftEditor({ id, noteId, providers, shortcutEnabled, onClose, onList }
     try {
       const latest = await window.devlog.drafts.get({ id });
       if (!mounted.current) return;
-      if (latest.id !== id || latest.noteId !== noteId) throw new Error("INVALID_DRAFT");
       if (isComposing.current || before !== currentMarkdown.current) return;
-      currentStored.current = latest;
-      setStored(latest);
-      replaceMarkdown(latest.markdown);
+      reflectStored(latest, true);
       setConflict(false);
     } catch {
       if (mounted.current) setLoadFailed(true);
@@ -197,24 +260,88 @@ function DraftEditor({ id, noteId, providers, shortcutEnabled, onClose, onList }
     setPending("save");
     setMessage("");
     try {
-      const result = await window.devlog.drafts.save({ id, expectedRevision: base.revision, markdown: body });
+      const rows = currentBlocks.current;
+      const sameLayout = rows?.length === base.blocks.length && rows.every((row, index) => row.id === base.blocks[index].id);
+      const modified = sameLayout ? rows.filter((row, index) => row.text !== base.blocks[index].text) : [];
+      const single = modified.length === 1 ? modified[0] : null;
+      const result = single?.id
+        ? await window.devlog.drafts.saveBlock({ id, blockId: single.id, expectedRevision: base.revision, text: single.text })
+        : await window.devlog.drafts.save({ id, expectedRevision: base.revision, markdown: body });
       if (!mounted.current) return;
-      if (result.id !== id || result.noteId !== noteId) throw new Error("INVALID_DRAFT");
-      currentStored.current = result;
-      setStored(result);
+      reflectStored(result, !isComposing.current && currentMarkdown.current === body);
     } catch (error) {
       if (!mounted.current) return;
       if (isConflict(error)) setConflict(true);
-      else setMessage("초안을 저장하지 못했어요. 다시 시도해 주세요.");
+      else setMessage(aiErrorMessage(error, "초안을 저장하지 못했어요. 다시 시도해 주세요."));
     } finally {
       activeAction.current = null;
       if (mounted.current) setPending(null);
     }
   }
 
+  async function changeDraft(action: "lock" | "accept" | "reject", change: (draft: StoredDraft) => Promise<StoredDraft>) {
+    const base = currentStored.current;
+    if (!base || activeAction.current || conflict || isComposing.current || currentMarkdown.current !== base.markdown) return;
+    activeAction.current = action;
+    setPending(action);
+    setMessage("");
+    try {
+      const result = await change(base);
+      if (!mounted.current) return;
+      reflectStored(result, true);
+    } catch (error) {
+      if (!mounted.current) return;
+      if (isConflict(error)) setConflict(true);
+      else setMessage(aiErrorMessage(error, "초안 변경을 저장하지 못했어요. 다시 시도해 주세요."));
+    } finally {
+      activeAction.current = null;
+      if (mounted.current) setPending(null);
+    }
+  }
+
+  async function requestRewrite() {
+    const base = currentStored.current;
+    const selected = currentBlocks.current?.[blockIndex.current];
+    const instructionText = instruction.trim();
+    if (!base || !selected?.id || selected.locked || !supportedBlock || !canUseAI || !selection || activeAction.current ||
+        conflict || isComposing.current || isInstructionComposing.current || currentMarkdown.current !== base.markdown ||
+        !instructionText || instructionTooLong) return;
+
+    activeAction.current = "rewrite";
+    setPending("rewrite");
+    setMessage("");
+    try {
+      const result = await window.devlog.ai.rewrite({ id, blockId: selected.id, expectedRevision: base.revision, instruction: instructionText, ...selection });
+      if (!mounted.current) return;
+      if (result.blockId !== selected.id || result.baseRevision !== base.revision) throw new Error("INVALID_PROPOSAL");
+      proposalToFocus.current = result.id;
+      reflectStored({ ...base, proposals: [...base.proposals.filter(({ id }) => id !== result.id), result] }, false);
+      setActiveProposalId(result.id);
+      closeRewrite();
+    } catch (error) {
+      if (!mounted.current) return;
+      if (isConflict(error)) setConflict(true);
+      else setMessage(aiErrorMessage(error, "AI 수정안을 받지 못했어요. 다시 시도해 주세요."));
+    } finally {
+      activeAction.current = null;
+      if (mounted.current) setPending(null);
+    }
+  }
+
+  function resolveProposal(selected: DraftProposal, accept: boolean) {
+    if (accept && (selected.baseRevision !== stored?.revision || !proposalBlock || proposalBlock.locked)) return;
+    void changeDraft(accept ? "accept" : "reject", (base) => accept
+      ? window.devlog.drafts.accept({ id, proposalId: selected.id, expectedRevision: base.revision })
+      : window.devlog.drafts.reject({ id, proposalId: selected.id }));
+  }
+
   function canLeave() {
-    if (activeAction.current === "save") {
+    if (activeAction.current && activeAction.current !== "load" && activeAction.current !== "rewrite") {
       setMessage("초안 저장이 끝나면 이동할 수 있어요.");
+      return false;
+    }
+    if (isInstructionComposing.current) {
+      setMessage("수정 요청의 입력이 끝나면 이동할 수 있어요.");
       return false;
     }
     if (isComposing.current || (currentStored.current && currentMarkdown.current !== currentStored.current.markdown)) {
@@ -264,7 +391,8 @@ function DraftEditor({ id, noteId, providers, shortcutEnabled, onClose, onList }
   }
 
   let status = "초안이 로컬에 저장됨";
-  if (pending === "save") status = "초안을 로컬에 저장 중…";
+  if (pending === "rewrite") status = "AI 수정안을 만드는 중…";
+  else if (pending && pending !== "load") status = "초안을 로컬에 저장 중…";
   else if (dirty) status = "저장되지 않은 초안 변경 사항";
 
   return (
@@ -277,7 +405,7 @@ function DraftEditor({ id, noteId, providers, shortcutEnabled, onClose, onList }
               {stored && <p className="draft-metadata">{providerLabel(providers, stored.provider)} · {stored.model} · 초안 버전 {stored.revision}</p>}
             </div>
             {stored && (
-              <button type="button" className="retry" disabled={composing || pending !== null} onClick={toggleBlocks}>
+              <button type="button" className="retry" disabled={composing || instructionComposing || pending !== null} onClick={toggleBlocks}>
                 {blocks ? "Markdown 편집" : "블록 편집"}
               </button>
             )}
@@ -297,11 +425,30 @@ function DraftEditor({ id, noteId, providers, shortcutEnabled, onClose, onList }
                 id="block-selection"
                 className="version-selection"
                 value={selectedBlock}
-                disabled={composing}
-                onChange={(event) => setSelectedBlock(Number(event.currentTarget.value))}
+                disabled={composing || instructionComposing || pending !== null}
+                onChange={(event) => selectBlock(Number(event.currentTarget.value))}
               >
-                {blocks.map((block, index) => <option key={index} value={index}>{`블록 ${index + 1} · ${blockLabels[block.type]}`}</option>)}
+                {blocks.map((item, index) => (
+                  <option key={item.id ?? index} value={index}>{`블록 ${index + 1} · ${blockLabels[item.type]}${item.locked ? " · 고정됨" : ""}`}</option>
+                ))}
               </select>
+            </div>
+          )}
+          {block && (
+            <div className="block-actions">
+              {block.locked && <span className="panel-status block-lock-state">고정됨</span>}
+              <button type="button" className="retry" disabled={actionBlocked || !block.id} onClick={() => {
+                if (block.id) void changeDraft("lock", (base) => window.devlog.drafts.lock({ id, blockId: block.id!, expectedRevision: base.revision, locked: !block.locked }));
+              }}>{block.locked ? "블록 고정 해제" : "블록 고정"}</button>
+              {supportedBlock && (
+                <button type="button" className="retry" aria-expanded={rewriteOpen} disabled={actionBlocked || !block.id || block.locked || !canUseAI} onClick={() => {
+                  if (rewriteOpen) closeRewrite();
+                  else setRewriteOpen(true);
+                }}>AI로 수정</button>
+              )}
+              {block.locked && <p className="panel-status block-note">고정한 블록은 직접 편집하고 저장할 수 있어요.</p>}
+              {dirty && <p className="panel-status block-note">초안을 저장하면 블록 고정과 AI 수정에 저장된 버전을 사용할 수 있어요.</p>}
+              {supportedBlock && !canUseAI && <p className="panel-status block-note">AI 설정에서 API 키를 등록하고 모델을 선택하세요.</p>}
             </div>
           )}
           {stored && (
@@ -312,6 +459,7 @@ function DraftEditor({ id, noteId, providers, shortcutEnabled, onClose, onList }
               aria-keyshortcuts="Meta+S Control+S"
               placeholder="Markdown으로 초안을 편집하세요."
               spellCheck={false}
+              readOnly={pending === "lock" || pending === "accept" || pending === "reject"}
               value={blocks ? blocks[selectedBlock].text : markdown}
               onChange={(event) => updateEditor(event.currentTarget.value)}
               onCompositionStart={() => {
@@ -323,6 +471,46 @@ function DraftEditor({ id, noteId, providers, shortcutEnabled, onClose, onList }
                 isComposing.current = false;
                 setComposing(false);
               }}
+            />
+          )}
+          {rewriteOpen && block && (
+            <div className="rewrite-form">
+              <label htmlFor="rewrite-instruction">수정 요청</label>
+              <textarea
+                id="rewrite-instruction"
+                autoFocus
+                value={instruction}
+                placeholder="예: 첫 문장에서 배운 점을 설명해 주세요."
+                disabled={pending === "rewrite"}
+                onChange={(event) => setInstruction(event.currentTarget.value)}
+                onCompositionStart={() => { isInstructionComposing.current = true; setInstructionComposing(true); }}
+                onCompositionEnd={(event) => {
+                  setInstruction(event.currentTarget.value);
+                  isInstructionComposing.current = false;
+                  setInstructionComposing(false);
+                }}
+              />
+              {selection && target && <p className="panel-status" id="rewrite-target">선택한 블록, 수정 요청과 초안에 고정된 작성 조건을 {target.label} · {selection.model}에 전송합니다.</p>}
+              {instructionTooLong && <p className="panel-error" role="alert">수정 요청은 8,000자까지 입력할 수 있어요.</p>}
+              <div className="editor-buttons">
+                <button type="button" className="retry" disabled={pending === "rewrite" || instructionComposing} onClick={closeRewrite}>수정 요청 닫기</button>
+                <button type="button" className="primary" aria-describedby="rewrite-target" disabled={actionBlocked || instructionComposing || !instruction.trim() || instructionTooLong || !canUseAI || block.locked} onClick={() => void requestRewrite()}>수정안 요청</button>
+              </div>
+            </div>
+          )}
+          {blocks && proposal && (
+            <ProposalReview
+              proposals={proposals}
+              selected={proposal}
+              blocks={storedBlocks}
+              providers={providers}
+              headingRef={proposalHeading}
+              busy={actionBlocked}
+              stale={!proposalBlock || proposal.baseRevision !== stored?.revision}
+              locked={Boolean(proposalBlock?.locked)}
+              onSelect={setActiveProposalId}
+              onAccept={() => resolveProposal(proposal, true)}
+              onReject={() => resolveProposal(proposal, false)}
             />
           )}
         </section>

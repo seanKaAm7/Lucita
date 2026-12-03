@@ -19,6 +19,11 @@ const editedMarkdown = [
   '![합성 그림](fixture.png)', '', '> 실제 실험 기록과 별도로 둔 참고.', '',
 ].join('\n');
 const expectedBlockMarkdown = editedMarkdown.replace(originalParagraph, editedParagraph);
+const rejectedRewrite = { instruction: '비교 결과를 짧게 줄여 주세요.', response: '비교 결과를 짧게 기록했다.' };
+const acceptedRewrite = {
+  instruction: '두 리스트가 무엇을 공유하는지 명확히 써 주세요.',
+  response: '얕게 복사한 두 리스트는 요소로 들어 있는 리스트를 공유한다.',
+};
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const text = (page, value) => page.getByText(value, { exact: true });
@@ -140,6 +145,8 @@ async function listProviderDraft(page, provider, model) {
   assert.equal(full.updatedAt, full.createdAt);
   assert.ok(full.snapshotId);
   assert.match(full.markdown, /합성 초안입니다/);
+  assert.equal(full.blocks.map(({ text }) => text).join(''), full.markdown);
+  assert.deepEqual(full.proposals, []);
   return full;
 }
 
@@ -195,17 +202,26 @@ async function chooseDraft(page, label) {
   await draftEditor(page).waitFor();
 }
 
-async function selectParagraphBlock(page) {
-  await button(page, '블록 편집').press('Enter');
+async function selectDraftBlock(page, label) {
   const blocks = page.getByLabel('편집할 블록', { exact: true });
-  const paragraph = blocks.locator('option').filter({ hasText: '문단' });
-  assert.equal(await paragraph.count(), 1);
-  await blocks.selectOption(await paragraph.getAttribute('value'));
+  if (!await blocks.isVisible()) await button(page, '블록 편집').press('Enter');
+  const option = blocks.locator('option').filter({ hasText: label });
+  assert.equal(await option.count(), 1);
+  await blocks.selectOption(await option.getAttribute('value'));
   return page.getByRole('textbox', { name: '블록 Markdown 원문', exact: true });
 }
 
+function assertDraftChange(before, after, markdown) {
+  const { blocks: originalBlocks, ...originalFields } = before;
+  const { blocks, ...fields } = after;
+  assert.ok(originalBlocks.length > 0);
+  assert.deepEqual(fields, { ...originalFields, revision: before.revision + 1, markdown, updatedAt: after.updatedAt });
+  assert.ok(after.updatedAt >= before.updatedAt);
+  assert.equal(blocks.map(({ text }) => text).join(''), markdown);
+}
+
 async function editStoredBlock(page, before) {
-  const block = await selectParagraphBlock(page);
+  const block = await selectDraftBlock(page, '문단');
   const blockMarkdown = await block.inputValue();
   assert.ok(blockMarkdown.includes(originalParagraph));
   await block.fill(blockMarkdown.replace(originalParagraph, editedParagraph));
@@ -216,9 +232,9 @@ async function editStoredBlock(page, before) {
   await text(page, '초안이 로컬에 저장됨').waitFor();
 
   const saved = await readDraft(page, before.id);
-  assert.deepEqual(saved, { ...before, revision: before.revision + 1,
-    markdown: expectedBlockMarkdown, updatedAt: saved.updatedAt });
-  assert.ok(saved.updatedAt >= before.updatedAt);
+  assertDraftChange(before, saved, expectedBlockMarkdown);
+  assert.deepEqual(saved.blocks, before.blocks.map((entry) => entry.type === 'paragraph'
+    ? { ...entry, text: entry.text.replace(originalParagraph, editedParagraph) } : entry));
   await button(page, 'Markdown 편집').press('Enter');
   assert.equal(await draftEditor(page).inputValue(), expectedBlockMarkdown);
   await setTheme(page, 'dark');
@@ -247,8 +263,7 @@ async function editStoredDraft(page, openai, gemini) {
   await button(page, '초안 저장').click();
   await text(page, '초안이 로컬에 저장됨').waitFor();
   const after = await readDraft(page, openai.id);
-  assert.deepEqual(after, { ...openai, markdown: editedMarkdown, revision: 2, updatedAt: after.updatedAt });
-  assert.ok(after.updatedAt >= openai.updatedAt);
+  assertDraftChange(openai, after, editedMarkdown);
   assert.deepEqual(await readDraft(page, gemini.id), gemini);
 
   await assert.rejects(page.evaluate((id) => window.devlog.drafts.save({
@@ -256,6 +271,81 @@ async function editStoredDraft(page, openai, gemini) {
   }), openai.id), /CONFLICT/);
   assert.deepEqual(await readDraft(page, openai.id), after);
   return editStoredBlock(page, after);
+}
+
+async function lockHeading(page, before) {
+  await selectDraftBlock(page, '제목');
+  await button(page, '블록 고정').press('Enter');
+  await button(page, '블록 고정 해제').waitFor();
+  const locked = await readDraft(page, before.id);
+  assertDraftChange(before, locked, before.markdown);
+  assert.deepEqual(locked.blocks, before.blocks.map((entry) => entry.type === 'heading'
+    ? { ...entry, locked: true } : entry));
+  return locked;
+}
+
+async function openRewrite(page, rewrite) {
+  await button(page, 'AI로 수정').press('Enter');
+  await text(page, '선택한 블록, 수정 요청과 초안에 고정된 작성 조건을 OpenAI · fixture-text에 전송합니다.').waitFor();
+  const instruction = page.getByLabel('수정 요청', { exact: true });
+  await page.waitForFunction(() => document.activeElement?.id === 'rewrite-instruction');
+  await instruction.fill(rewrite.instruction);
+  await page.getByRole('button', { name: '수정안 요청', exact: true, disabled: false }).press('Enter');
+  const proposal = page.getByRole('region', { name: 'AI 수정 제안', exact: true });
+  await proposal.waitFor();
+  await page.waitForFunction(() => document.activeElement?.textContent === 'AI 수정 제안');
+  assert.equal((await proposal.getByLabel('원문', { exact: true }).textContent()).trimEnd(), editedParagraph);
+  assert.equal((await proposal.getByLabel('수정안', { exact: true }).textContent()).trimEnd(), rewrite.response);
+  await proposal.scrollIntoViewIfNeeded();
+  return proposal;
+}
+
+async function assertOpenAIUsage(page, requests) {
+  const rows = await page.evaluate(() => window.devlog.ai.usage());
+  assert.deepEqual(rows.find(({ provider }) => provider === 'openai'), {
+    provider: 'openai', model: 'fixture-text', requests,
+    inputTokens: 17 * requests, outputTokens: 9 * requests, totalTokens: 26 * requests, missingUsage: 0,
+  });
+}
+
+async function verifyRewrites(page, locked) {
+  await selectDraftBlock(page, '제목');
+  await button(page, '블록 고정 해제').waitFor();
+  assert.deepEqual(await readDraft(page, locked.id), locked);
+  const heading = locked.blocks.find(({ type }) => type === 'heading');
+  await assert.rejects(page.evaluate(({ id, blockId, expectedRevision, instruction }) => window.devlog.ai.rewrite({
+    id, blockId, expectedRevision, instruction, provider: 'openai', model: 'fixture-text',
+  }), { id: locked.id, blockId: heading.id, expectedRevision: locked.revision,
+    instruction: rejectedRewrite.instruction }), /BLOCK_LOCKED/);
+  await assertOpenAIUsage(page, 1);
+  await captureWithoutOverflow(page, 'fixture-draft-locked-narrow-dark.png');
+  await selectDraftBlock(page, '문단');
+
+  await setTheme(page, 'light');
+  const rejected = await openRewrite(page, rejectedRewrite);
+  await captureWithoutOverflow(page, 'fixture-draft-rewrite-narrow-light.png');
+  const pending = await readDraft(page, locked.id);
+  assert.equal(pending.proposals.length, 1);
+  assert.deepEqual({ ...pending, proposals: [] }, locked);
+  await assertOpenAIUsage(page, 2);
+  await button(rejected, '수정안 취소').press('Enter');
+  await rejected.waitFor({ state: 'hidden' });
+  assert.deepEqual(await readDraft(page, locked.id), locked);
+  await assertOpenAIUsage(page, 2);
+
+  await setTheme(page, 'dark');
+  const proposal = await openRewrite(page, acceptedRewrite);
+  await captureWithoutOverflow(page, 'fixture-draft-rewrite-narrow-dark.png');
+  assert.equal((await readDraft(page, locked.id)).markdown, locked.markdown);
+  await button(proposal, '수정안 수락').press('Enter');
+  await proposal.waitFor({ state: 'hidden' });
+  const saved = await readDraft(page, locked.id);
+  const markdown = locked.markdown.replace(editedParagraph, acceptedRewrite.response);
+  assertDraftChange(locked, saved, markdown);
+  assert.deepEqual(saved.blocks, locked.blocks.map((entry) => entry.type === 'paragraph'
+    ? { ...entry, text: entry.text.replace(editedParagraph, acceptedRewrite.response) } : entry));
+  await assertOpenAIUsage(page, 3);
+  await assertOriginalNote(page);
 }
 
 async function verifyDraftsAfterNoteSwitch(page, storedDraft) {
@@ -300,7 +390,7 @@ async function verifyOfflineUI(directory) {
     await openSettings(page, true);
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'AI 설정');
     await text(page, '등록된 키 없음').waitFor();
-    await text(page, '아직 완료된 AI 초안 생성이 없습니다.').waitFor();
+    await text(page, '아직 완료된 AI 초안 또는 수정안 생성이 없습니다.').waitFor();
     await saveKey(page, '키 등록', 'devlog-e2e-openai-first');
     await checkConnection(page, ['fixture-first']);
     await saveKey(page, '키 교체', 'devlog-e2e-openai-replacement');
@@ -338,6 +428,7 @@ async function verifyOfflineUI(directory) {
     await assertOriginalNote(page);
     const storedDraft = await editStoredDraft(page, openai, gemini);
     await verifyDraftsAfterNoteSwitch(page, storedDraft);
+    const lockedDraft = await lockHeading(page, storedDraft);
 
     await openSettings(page);
     const usage = page.getByRole('table', { name: '모델별 사용량' });
@@ -361,6 +452,8 @@ async function verifyOfflineUI(directory) {
     await button(page, '키 삭제 확인').click();
     await text(page, 'API 키를 키체인에서 삭제했어요.').waitFor();
     assert.deepEqual(await page.evaluate(async () => (await window.devlog.ai.settings()).providers.map(({ hasKey }) => hasKey)), [true, false]);
+    await page.getByLabel('제공자', { exact: true }).selectOption('openai');
+    await saveModel(page, 'fixture-text');
 
     await app.close();
     app = await launch(bundle, profile, true);
@@ -369,19 +462,20 @@ async function verifyOfflineUI(directory) {
     assert.equal((await listDrafts(page)).length, 2);
     await openSavedDrafts(page);
     await chooseDraft(page, /OpenAI · fixture-text/);
-    assert.equal(await draftEditor(page).inputValue(), storedDraft.markdown);
-    assert.deepEqual(await readDraft(page, storedDraft.id), storedDraft);
+    assert.equal(await draftEditor(page).inputValue(), lockedDraft.markdown);
+    assert.deepEqual(await readDraft(page, lockedDraft.id), lockedDraft);
     await setTheme(page, 'dark');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(560, 700));
     await page.waitForFunction(() => innerWidth <= 560);
     await captureWithoutOverflow(page, 'fixture-draft-narrow-dark.png');
-    const block = await selectParagraphBlock(page);
+    const block = await selectDraftBlock(page, '문단');
     assert.ok((await block.inputValue()).includes(editedParagraph));
     await captureWithoutOverflow(page, 'fixture-draft-block-narrow-dark.png');
+    await verifyRewrites(page, lockedDraft);
   } finally {
     await app.close();
   }
-  console.log('복제 패키지 합성 AI 생성·초안/블록 저장·Markdown 일치·메모 전환·재실행 복구·사용량 및 외관 검증 통과');
+  console.log('복제 패키지 합성 AI 생성·블록 저장 및 고정 복구·수정안 비교/취소/수락·다른 블록 보존·사용량 및 외관 검증 통과');
 }
 
 async function assertOriginalNote(page) {

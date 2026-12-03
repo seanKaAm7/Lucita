@@ -20,7 +20,13 @@ test('AI 호출 검증, 중복 생성 방지 및 실패 후 재시도', async ()
   await assert.rejects(generate({...params, unexpected:true}), /INVALID_PARAMS/);
   assert.equal(workers.length, 0);
 
+  const rewrite = handlers.get('ai.rewrite');
+  const selection = {id:'draft', blockId:'paragraph', expectedRevision:1,
+    provider:'future', model:'chosen', instruction:'간결하게'};
+  await assert.rejects(rewrite({...selection, instruction:'   '}), /INVALID_PARAMS/);
+  await assert.rejects(rewrite({...selection, instruction:'가'.repeat(8001)}), /INVALID_PARAMS/);
   const first = generate(params);
+  await assert.rejects(rewrite(selection), /AI_BUSY/);
   await assert.rejects(generate(params), /AI_BUSY/);
   const usage = handlers.get('ai.usage')({});
   workers[1].resolve([]);
@@ -29,7 +35,8 @@ test('AI 호출 검증, 중복 생성 방지 및 실패 후 재시도', async ()
   await assert.rejects(first, /AI_NETWORK/);
   assert.equal(workers[0].stopped, true);
 
-  const retry = generate(params);
+  const retry = rewrite(selection);
+  await assert.rejects(generate(params), /AI_BUSY/);
   workers[2].resolve({markdown:'초안'});
   assert.deepEqual(await retry, {markdown:'초안'});
   stop();

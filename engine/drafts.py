@@ -2,6 +2,7 @@ from time import time
 from uuid import uuid4
 
 import library
+import markdown_blocks
 from errors import RequestError
 
 
@@ -9,10 +10,16 @@ INITIAL_REVISION = 1
 MAX_MARKDOWN_LENGTH = 200_000
 METADATA_COLUMNS = "id, note_id, provider, model, revision, created_at, updated_at"
 METADATA_KEYS = ("id", "noteId", "provider", "model", "revision", "createdAt", "updatedAt")
+PROPOSAL_FIELDS = ("id", "blockId", "baseRevision", "before", "after", "provider", "model", "instruction")
+PROPOSAL_COLUMNS = "id, block_id, base_revision, before_text, after_text, provider, model, instruction"
 PARAMETER_KEYS = {
     "drafts.list": {"noteId"},
     "drafts.get": {"id"},
     "drafts.save": {"id", "expectedRevision", "markdown"},
+    "drafts.saveBlock": {"id", "blockId", "expectedRevision", "text"},
+    "drafts.lock": {"id", "blockId", "expectedRevision", "locked"},
+    "drafts.accept": {"id", "proposalId", "expectedRevision"},
+    "drafts.reject": {"id", "proposalId"},
 }
 
 
@@ -33,12 +40,61 @@ def initialize(database):
     database.execute("CREATE INDEX drafts_by_note_updated_at ON drafts (note_id, updated_at DESC)")
 
 
+def initialize_blocks(database):
+    database.execute("""
+        CREATE TABLE draft_blocks (
+            id TEXT PRIMARY KEY NOT NULL,
+            draft_id TEXT NOT NULL REFERENCES drafts(id),
+            position INTEGER NOT NULL,
+            type TEXT NOT NULL CHECK (type IN ('heading', 'paragraph', 'code', 'image', 'raw')),
+            text TEXT NOT NULL,
+            locked INTEGER NOT NULL CHECK (locked IN (0, 1)),
+            UNIQUE (draft_id, position)
+        )
+    """)
+    database.execute("""
+        CREATE TABLE draft_proposals (
+            id TEXT PRIMARY KEY NOT NULL,
+            draft_id TEXT NOT NULL REFERENCES drafts(id),
+            block_id TEXT NOT NULL,
+            base_revision INTEGER NOT NULL,
+            before_text TEXT NOT NULL,
+            after_text TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            model TEXT NOT NULL,
+            instruction TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected'))
+        )
+    """)
+    database.execute("CREATE INDEX draft_pending_proposals ON draft_proposals(draft_id) WHERE status = 'pending'")
+    for draft_id, markdown in database.execute("SELECT id, markdown FROM drafts"):
+        write_blocks(database, draft_id, markdown_blocks.reconcile([], markdown))
+
+
 def now_seconds():
     return int(time())
 
 
 def valid_markdown(markdown):
     return library.is_utf8_string(markdown) and len(markdown) <= MAX_MARKDOWN_LENGTH
+
+
+def valid_id(identifier):
+    return library.is_utf8_string(identifier) and 1 <= len(identifier) <= 64
+
+
+def valid_revision(revision):
+    return library.is_revision(revision) and revision > 0
+
+
+def write_blocks(database, draft_id, blocks):
+    database.execute("DELETE FROM draft_blocks WHERE draft_id = ?", (draft_id,))
+    database.executemany("""
+        INSERT INTO draft_blocks (id, draft_id, position, type, text, locked) VALUES (?, ?, ?, ?, ?, ?)
+    """, (
+        (block["id"], draft_id, position, block["type"], block["text"], block["locked"])
+        for position, block in enumerate(blocks)
+    ))
 
 
 def create(database, note_id, snapshot_id, provider, model, markdown):
@@ -50,6 +106,7 @@ def create(database, note_id, snapshot_id, provider, model, markdown):
         INSERT INTO drafts (id, note_id, snapshot_id, provider, model, markdown, revision, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (draft_id, note_id, snapshot_id, provider, model, markdown, INITIAL_REVISION, timestamp, timestamp))
+    write_blocks(database, draft_id, markdown_blocks.reconcile([], markdown))
     return draft_id
 
 
@@ -67,19 +124,134 @@ def get_draft(database, draft_id):
     """, (draft_id,)).fetchone()
     if row is None:
         raise RequestError("NOT_FOUND", "초안을 찾을 수 없습니다.")
-    return dict(zip((*METADATA_KEYS, "markdown", "snapshotId"), row))
+    draft = dict(zip((*METADATA_KEYS, "markdown", "snapshotId"), row))
+    draft["blocks"] = [
+        {"id": block_id, "type": kind, "text": text, "locked": bool(locked)}
+        for block_id, kind, text, locked in database.execute("""
+            SELECT id, type, text, locked FROM draft_blocks WHERE draft_id = ? ORDER BY position
+        """, (draft_id,))
+    ]
+    draft["proposals"] = [dict(zip(PROPOSAL_FIELDS, proposal)) for proposal in database.execute(f"""
+        SELECT {PROPOSAL_COLUMNS} FROM draft_proposals WHERE draft_id = ? AND status = 'pending' ORDER BY rowid DESC
+    """, (draft_id,))]
+    return draft
+
+
+def check_revision(draft, expected_revision):
+    if draft["revision"] != expected_revision:
+        raise RequestError("CONFLICT", "초안의 저장 버전이 바뀌었습니다.")
+
+
+def update_draft(database, draft, markdown):
+    timestamp = max(draft["updatedAt"], now_seconds())
+    database.execute("""
+        UPDATE drafts SET markdown = ?, revision = revision + 1, updated_at = ? WHERE id = ?
+    """, (markdown, timestamp, draft["id"]))
 
 
 def save_draft(database, draft_id, expected_revision, markdown):
     with database:
         database.execute("BEGIN IMMEDIATE")
         current = get_draft(database, draft_id)
-        if current["revision"] != expected_revision:
-            raise RequestError("CONFLICT", "초안의 저장 버전이 바뀌었습니다.")
-        timestamp = max(current["updatedAt"], now_seconds())
-        database.execute("""
-            UPDATE drafts SET markdown = ?, revision = revision + 1, updated_at = ? WHERE id = ?
-        """, (markdown, timestamp, draft_id))
+        check_revision(current, expected_revision)
+        write_blocks(database, draft_id, markdown_blocks.reconcile(current["blocks"], markdown))
+        update_draft(database, current, markdown)
+        return get_draft(database, draft_id)
+
+
+def find_block(draft, block_id):
+    for block in draft["blocks"]:
+        if block["id"] == block_id:
+            return block
+    raise RequestError("NOT_FOUND", "초안 블록을 찾을 수 없습니다.")
+
+
+def save_block(database, draft_id, block_id, expected_revision, text):
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        current = get_draft(database, draft_id)
+        check_revision(current, expected_revision)
+        target = find_block(current, block_id)
+        if target["text"] != text:
+            blocks = markdown_blocks.replace_block(current["blocks"], block_id, text)
+            markdown = "".join(block["text"] for block in blocks)
+            if not valid_markdown(markdown):
+                raise RequestError("INVALID_PARAMS", "초안은 최대 200000자까지 저장할 수 있습니다.")
+            write_blocks(database, draft_id, blocks)
+            update_draft(database, current, markdown)
+        return get_draft(database, draft_id)
+
+
+def lock_block(database, draft_id, block_id, expected_revision, locked):
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        current = get_draft(database, draft_id)
+        check_revision(current, expected_revision)
+        block = find_block(current, block_id)
+        if block["locked"] != locked:
+            database.execute("UPDATE draft_blocks SET locked = ? WHERE id = ?", (locked, block_id))
+            update_draft(database, current, current["markdown"])
+        return get_draft(database, draft_id)
+
+
+def rewrite_target(database, draft_id, block_id, expected_revision):
+    draft = get_draft(database, draft_id)
+    check_revision(draft, expected_revision)
+    block = find_block(draft, block_id)
+    if block["locked"]:
+        raise RequestError("BLOCK_LOCKED", "고정된 블록에는 AI 수정을 요청할 수 없습니다.")
+    if block["type"] not in markdown_blocks.REWRITEABLE or not block["text"].strip():
+        raise RequestError("BLOCK_UNSUPPORTED", "제목이나 내용이 있는 문단을 선택하세요.")
+    return draft, block
+
+
+def record_proposal(database, draft, block, after, provider, model, instruction):
+    proposal_id = str(uuid4())
+    values = proposal_id, block["id"], draft["revision"], block["text"], after, provider, model, instruction
+    database.execute(f"""
+        INSERT INTO draft_proposals (draft_id, {PROPOSAL_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (draft["id"], *values))
+    return dict(zip(PROPOSAL_FIELDS, values))
+
+
+def get_pending_proposal(database, draft_id, proposal_id):
+    row = database.execute(f"""
+        SELECT {PROPOSAL_COLUMNS} FROM draft_proposals WHERE draft_id = ? AND id = ? AND status = 'pending'
+    """, (draft_id, proposal_id)).fetchone()
+    if row is None:
+        raise RequestError("NOT_FOUND", "대기 중인 수정 제안을 찾을 수 없습니다.")
+    return dict(zip(PROPOSAL_FIELDS, row))
+
+
+def accept_proposal(database, draft_id, proposal_id, expected_revision):
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        current = get_draft(database, draft_id)
+        check_revision(current, expected_revision)
+        proposal = get_pending_proposal(database, draft_id, proposal_id)
+        block = next((part for part in current["blocks"] if part["id"] == proposal["blockId"]), None)
+        if block is None:
+            raise RequestError("CONFLICT", "선택한 블록이 바뀌었습니다.")
+        if block["locked"]:
+            raise RequestError("BLOCK_LOCKED", "고정된 블록에는 수정 제안을 적용할 수 없습니다.")
+        check_revision(current, proposal["baseRevision"])
+        if block["text"] != proposal["before"]:
+            raise RequestError("CONFLICT", "선택한 블록의 내용이 바뀌었습니다.")
+        block["text"] = proposal["after"]
+        markdown = "".join(part["text"] for part in current["blocks"])
+        if not valid_markdown(markdown):
+            raise RequestError("INVALID_PARAMS", "초안은 최대 200000자까지 저장할 수 있습니다.")
+        database.execute("UPDATE draft_blocks SET text = ? WHERE id = ?", (block["text"], block["id"]))
+        database.execute("UPDATE draft_proposals SET status = 'accepted' WHERE id = ?", (proposal_id,))
+        update_draft(database, current, markdown)
+        return get_draft(database, draft_id)
+
+
+def reject_proposal(database, draft_id, proposal_id):
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        get_pending_proposal(database, draft_id, proposal_id)
+        database.execute("UPDATE draft_proposals SET status = 'rejected' WHERE id = ?", (proposal_id,))
         return get_draft(database, draft_id)
 
 
@@ -90,17 +262,35 @@ def invoke(database, method, params):
     if params.keys() != PARAMETER_KEYS[method]:
         raise invalid_params
     identifier = params["noteId"] if method == "drafts.list" else params["id"]
-    if not library.is_utf8_string(identifier) or not 1 <= len(identifier) <= 64:
+    if not valid_id(identifier):
         raise invalid_params
     if method == "drafts.list":
         return list_drafts(database, identifier)
     if method == "drafts.get":
-        return get_draft(database, identifier)
+        with database:
+            database.execute("BEGIN")
+            return get_draft(database, identifier)
+
+    for key in ("blockId", "proposalId"):
+        if key in params and not valid_id(params[key]):
+            raise invalid_params
+    if method == "drafts.reject":
+        return reject_proposal(database, identifier, params["proposalId"])
 
     expected_revision = params["expectedRevision"]
-    markdown = params["markdown"]
-    if not library.is_revision(expected_revision) or expected_revision == 0:
+    if not valid_revision(expected_revision):
         raise invalid_params
+    if method == "drafts.lock":
+        if type(params["locked"]) is not bool:
+            raise invalid_params
+        return lock_block(database, identifier, params["blockId"], expected_revision, params["locked"])
+    if method == "drafts.accept":
+        return accept_proposal(database, identifier, params["proposalId"], expected_revision)
+    if method == "drafts.saveBlock":
+        if not valid_markdown(params["text"]):
+            raise invalid_params
+        return save_block(database, identifier, params["blockId"], expected_revision, params["text"])
+    markdown = params["markdown"]
     if not valid_markdown(markdown):
         raise invalid_params
     return save_draft(database, identifier, expected_revision, markdown)

@@ -69,3 +69,15 @@ v3 패키지 엔진으로 임시 DB에 저장한 한글 메모와 모델 선택�
 원본 arm64 앱에서 파일 선택(선택 창 반환값만 대체), 이미지 붙여넣기, 드롭, 미리보기, 용도·위치 저장, 제거·재실행 복구를 확인했다. 합성 제공자를 연결한 패키지에서는 본문·참고 자료만 전달됐고, 블록을 편집한 뒤 전체 Markdown과 재실행 시 복구한 내용이 일치했다. 실제 계정이나 개인 파일은 사용하지 않았다. 이미지의 AI 분석과 영구 블록 고정·부분 재작성은 후속 작업이다.
 
 [첨부 라이트](docs/design-review/attachments/fixture-attachments-light.png) · [첨부 다크](docs/design-review/attachments/fixture-attachments-dark.png) · [블록 편집 라이트](docs/design-review/ai/fixture-draft-block-light.png) · [좁은 다크 블록 편집](docs/design-review/ai/fixture-draft-block-narrow-dark.png)
+
+## T00e~T04e · 블록 고정과 선택 수정 제안
+
+원본 v4 엔진으로 준비한 임시 DB를 v5 arm64 엔진에서 열었다. 첨부 바이트, 메모, 합성 초안의 본문·CRLF·버전·스냅샷이 일치했고, 고정 후 재시작해도 ID와 상태를 유지했다. 엔진 테스트 61개(임시 macOS Keychain 포함), Node 테스트 5개, 로그 테스트 2개와 패키지 E2E 네 시나리오가 통과했다.
+
+합성 제공자를 연결한 앱에서 고정한 제목은 AI 요청 전 차단됐다. 선택 문단에서 제안 두 건을 만들어 하나는 취소하고 하나는 수락했다. 원본 메모와 주변 블록을 대조하고 설정의 모델별 사용량에 두 요청이 포함되는지 확인했다. 엔진 테스트에서는 응답 중 편집 경합, 중복 문단의 고정, 변경된 버전에 대한 수락 거절, DB 저장 실패 시 롤백을 검사했다. 실제 계정 호출은 별도 인수 항목이다.
+
+Impeccable 검사와 라이트·다크 화면 검수를 진행했다. 좁은 폭에서 비교 패널이 세로로 배치되고 키보드로 원문, 수정안 및 수락·취소를 조작할 수 있다. 375px에서 수락 버튼이 불필요하게 한 줄을 차지하던 문제를 수정했다.
+
+[라이트 수정 제안](docs/design-review/ai/fixture-draft-rewrite-narrow-light.png) · [다크 수정 제안](docs/design-review/ai/fixture-draft-rewrite-narrow-dark.png) · [고정된 제목](docs/design-review/ai/fixture-draft-locked-narrow-dark.png)
+
+최종 패키지에서 키보드로 수정 요청을 열 때 입력란이 즉시 포커스를 받고 응답 뒤에는 비교 제목으로 이동하는지 확인했다. 지연된 포커스 처리를 제거한 뒤 연속 요청·취소·수락 및 패키지 E2E 네 시나리오가 통과했다.

@@ -1,3 +1,5 @@
+import type { DraftProposal } from "./bridge";
+
 export type AIProviderId = string;
 
 export interface AIProvider {
@@ -39,6 +41,7 @@ export interface AIBridge {
   select(params: AISelection): Promise<AISelection>;
   usage(): Promise<AIUsage[]>;
   generate(params: AISelection & { noteId: string; revision: number; requestRevision: number }): Promise<AIDraft>;
+  rewrite(params: AISelection & { id: string; blockId: string; expectedRevision: number; instruction: string }): Promise<DraftProposal>;
 }
 
 export function providerLabel(providers: AIProvider[] | undefined, id: AIProviderId) {
@@ -62,6 +65,8 @@ const failureMessages: Record<string, string> = {
   KEYCHAIN_UNAVAILABLE: "키체인에 연결하지 못했어요. 로그인 키체인을 확인해 주세요.",
   INVALID_PARAMS: "입력한 값과 저장된 모델 설정을 확인해 주세요.",
   CONFLICT: "메모, 작성 조건 또는 모델 설정이 바뀌었어요. 저장 상태를 확인하고 다시 시도해 주세요.",
+  BLOCK_LOCKED: "이 블록은 고정되어 있어요. 고정을 해제한 뒤 AI 수정을 요청할 수 있어요.",
+  BLOCK_UNSUPPORTED: "AI 수정은 제목과 문단 블록에 사용할 수 있어요.",
 };
 
 export function aiErrorMessage(error: unknown, fallback: string) {

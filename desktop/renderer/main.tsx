@@ -530,6 +530,7 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
           noteId={noteId}
           initialId={draftPage.id}
           providers={aiSettings?.providers}
+          selection={aiSettings?.selection}
           shortcutEnabled={!settingsOpen}
           onClose={returnToNote}
         />

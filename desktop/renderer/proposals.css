@@ -1,0 +1,68 @@
+.block-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.block-note { flex-basis: 100%; }
+.block-lock-state { font-weight: 650; }
+
+.rewrite-form,
+.proposal-panel {
+  display: grid;
+  min-inline-size: 0;
+  gap: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+}
+
+.rewrite-form label { font-size: 0.875rem; font-weight: 600; }
+
+.document .rewrite-form textarea {
+  min-block-size: 76px;
+  padding: 10px 12px;
+  font-size: 0.875rem;
+  resize: vertical;
+}
+
+.rewrite-form .panel-status, .proposal-header .panel-status { overflow-wrap: anywhere; }
+
+.proposal-header h2 { margin: 0 0 4px; font-size: 1rem; }
+
+.proposal-diff {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.proposal-diff figure { min-inline-size: 0; margin: 0; }
+.proposal-diff figcaption { margin-block-end: 6px; font-size: 0.875rem; font-weight: 600; }
+
+.proposal-diff pre {
+  min-block-size: 76px;
+  max-block-size: 260px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--paper);
+  font: 0.8125rem / 1.6 ui-monospace, SFMono-Regular, Menlo, "Apple SD Gothic Neo", monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.proposal-diff del { background: light-dark(#f4ded8, #53362f); }
+.proposal-diff ins { background: light-dark(#dfe9db, #324d3e); }
+
+@media (max-width: 600px) {
+  .proposal-diff { gap: 12px; grid-template-columns: minmax(0, 1fr); }
+  .proposal-diff pre { min-block-size: 64px; }
+}
+
+@media (max-width: 400px) {
+  .proposal-panel .primary, .draft-action-bar .primary { inline-size: auto; }
+  .draft-action-bar .editor-buttons { margin-inline-start: auto; }
+}

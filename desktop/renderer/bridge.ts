@@ -1,4 +1,5 @@
 import type { AIBridge, AISelection } from "./ai-bridge";
+import type { MarkdownBlock } from "./markdown-blocks";
 
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -37,12 +38,32 @@ export interface DraftSummary extends AISelection {
 export interface StoredDraft extends DraftSummary {
   markdown: string;
   snapshotId: string;
+  blocks: StoredBlock[];
+  proposals: DraftProposal[];
+}
+
+export interface StoredBlock extends MarkdownBlock {
+  id: string;
+  locked: boolean;
+}
+
+export interface DraftProposal extends AISelection {
+  id: string;
+  blockId: string;
+  baseRevision: number;
+  before: string;
+  after: string;
+  instruction: string;
 }
 
 interface DraftBridge {
   list(params: { noteId: string }): Promise<DraftSummary[]>;
   get(params: { id: string }): Promise<StoredDraft>;
   save(params: { id: string; expectedRevision: number; markdown: string }): Promise<StoredDraft>;
+  saveBlock(params: { id: string; blockId: string; expectedRevision: number; text: string }): Promise<StoredDraft>;
+  lock(params: { id: string; blockId: string; expectedRevision: number; locked: boolean }): Promise<StoredDraft>;
+  accept(params: { id: string; proposalId: string; expectedRevision: number }): Promise<StoredDraft>;
+  reject(params: { id: string; proposalId: string }): Promise<StoredDraft>;
 }
 
 export type AttachmentPurpose = "body" | "reference" | "excluded";

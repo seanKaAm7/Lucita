@@ -104,7 +104,9 @@ class DraftTests(unittest.TestCase):
             snapshot_before = self.call("requests.snapshot", noteId="legacy", noteRevision=1, requestRevision=0)
             edited = self.call("drafts.save", id=first["draftId"], expectedRevision=1, markdown="수정한 합성 본문")
 
-        self.assertEqual(edited, {**original, "markdown": "수정한 합성 본문", "revision": 2, "updatedAt": 101})
+        self.assertEqual(edited, {**original, "markdown": "수정한 합성 본문", "revision": 2, "updatedAt": 101,
+                                  "blocks": [{"id": edited["blocks"][0]["id"], "type": "paragraph",
+                                              "text": "수정한 합성 본문", "locked": False}]})
         recovered, listed, note, snapshot_after = self.call_engine(
             request("draft", "drafts.get", id=first["draftId"]), request("list", "drafts.list", noteId="legacy"),
             request("note", "notes.get"), request("snapshot", "requests.snapshot", noteId="legacy", noteRevision=1, requestRevision=0),

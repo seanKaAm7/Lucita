@@ -10,6 +10,13 @@ from contextlib import closing
 from pathlib import Path
 
 
+REWRITE_SOURCE = "블록 편집에서 중첩 리스트의 비교 결과를 명확히 적었다."
+REWRITE_RESPONSES = {
+    "비교 결과를 짧게 줄여 주세요.": "비교 결과를 짧게 기록했다.",
+    "두 리스트가 무엇을 공유하는지 명확히 써 주세요.": "얕게 복사한 두 리스트는 요소로 들어 있는 리스트를 공유한다.",
+}
+
+
 def fingerprint(key):
     return hashlib.sha256(key.encode("ascii")).hexdigest()
 
@@ -58,7 +65,21 @@ class FixtureProvider:
             raise RequestError("AI_AUTH", "합성 키 인증에 실패했습니다.") from None
 
     def generate(self, key, model, instructions, text):
-        conditions = json.loads(next((line for line in instructions.splitlines() if line.startswith("{")), "{}"))
+        settings = json.loads(next((line for line in instructions.splitlines() if line.startswith("{")), "{}"))
+        conditions = settings.get("request", settings)
+        if (model not in self.list_models(key) or conditions.get("mustInclude") != "얕은 복사"
+                or conditions.get("exclude") != "측정하지 않은 시간"):
+            raise RequestError("INVALID_PARAMS", "합성 모델과 작성 조건을 확인하세요.")
+
+        if "blockType" in settings:
+            response = REWRITE_RESPONSES.get(settings.get("instruction"))
+            if (response is None or settings["blockType"] != "paragraph" or text != REWRITE_SOURCE
+                    or any(source in instructions for source in (
+                        "바깥 리스트를 복사한 뒤", "# 얕은 복사 기록", "outer = [[1]]", "본문에 사용할 합성 자료",
+                    ))):
+                raise RequestError("INVALID_PARAMS", "선택 블록과 수정안 요청의 합성 입력을 확인하세요.")
+            return self.result(model, response)
+
         if self.expect_attachments:
             try:
                 payload = json.loads(text)
@@ -73,11 +94,13 @@ class FixtureProvider:
             if not isinstance(payload, dict) or set(payload) != {"note", "attachments"} or payload["attachments"] != expected:
                 raise RequestError("INVALID_PARAMS", "합성 본문·참고 첨부의 전달 범위를 확인하세요.")
             text = payload["note"]
-        if (model not in self.list_models(key) or "중첩 리스트" not in text
-                or conditions.get("mustInclude") != "얕은 복사" or conditions.get("exclude") != "측정하지 않은 시간"):
-            raise RequestError("INVALID_PARAMS", "합성 메모와 작성 조건을 확인하세요.")
+        if "중첩 리스트" not in text:
+            raise RequestError("INVALID_PARAMS", "합성 메모를 확인하세요.")
+        return self.result(model, "# 리스트 복사 실험\n\n합성 초안입니다. 얕은 복사에서는 중첩 리스트를 공유합니다.")
+
+    def result(self, model, markdown):
         return {
-            "markdown": "# 리스트 복사 실험\n\n합성 초안입니다. 얕은 복사에서는 중첩 리스트를 공유합니다.",
+            "markdown": markdown,
             "model": model, **dict(zip(("inputTokens", "outputTokens", "totalTokens"), self.tokens)),
         }
 

@@ -9,3 +9,5 @@ window.devlog.ai 아래 명시적인 메서드를 둔다. 각각 ai.<같은 이�
 총괄: engine/ai_service.py, engine/main.py, main/preload IPC와 SQLite 설정/사용량. Backend: engine/ai_providers.py 및 어댑터 테스트. Automation: engine/keychain.py 및 키체인 테스트. Frontend: desktop/renderer. 공통 ProviderAdapter 인스턴스 레지스트리 PROVIDERS[id], .label, .list_models(key)->list[str], .generate(key,model,instructions,text)->dict(markdown,model,inputTokens,outputTokens,totalTokens); 토큰 누락은 None. Keychain은 has_key(provider), get_key(provider), set_key(provider,key), delete_key(provider). 실패는 errors.RequestError(code,한국어 안전 메시지).
 
 T00d에서는 저장한 메모가 비어 있어도 본문 또는 참고 용도의 비어 있지 않은 텍스트·코드 첨부로 생성할 수 있다. 생성 시작 시 내용과 용도를 고정하며, 이미지 및 제외 자료의 내용은 제공자 입력에 포함하지 않는다. 선택한 첨부가 없을 때에는 기존 메모 입력 형식을 사용한다. 첨부가 있을 때의 로컬 스냅샷과 미리보기 계약은 [첨부·초안 계약](draft-contract.md)에 있다.
+
+T00e의 `rewrite`는 선택 블록에 대한 제안을 만든다. 초안 생성과 같은 제공자 레지스트리·모델 선택·Keychain·사용량 집계를 사용한다. 메인 프로세스는 생성과 부분 수정을 합쳐 한 번에 한 요청만 실행하고 그동안 메모 자동 저장을 계속 받는다. 제안 내용과 적용 조건은 [초안 계약](draft-contract.md)에 있다.
