@@ -6,13 +6,14 @@ from contextlib import closing
 from pathlib import Path
 
 import ai_service
+import attachments
 import drafts
 import library
 import writing
 from errors import RequestError
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 LEGACY_METHODS = {
     "notes.get": "library.get",
     "notes.save": "library.save",
@@ -25,9 +26,7 @@ def initialize_database(database):
     with database:
         database.execute("BEGIN IMMEDIATE")
         version, = database.execute("PRAGMA user_version").fetchone()
-        if version == SCHEMA_VERSION:
-            return
-        if version not in (0, 1, 2):
+        if not 0 <= version <= SCHEMA_VERSION:
             raise sqlite3.DatabaseError("unsupported schema version")
         if version == 0:
             library.initialize(database)
@@ -35,8 +34,16 @@ def initialize_database(database):
             writing.init_request(database, library.LEGACY_ID)
         if version < 2:
             ai_service.initialize(database)
-        drafts.initialize(database)
-        database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        if version < 3:
+            drafts.initialize(database)
+        if version < 4:
+            attachments.initialize(database)
+            database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        try:
+            attachments.recover_files(database)
+        except OSError:
+            # 첨부 저장소 장애 중에도 메모를 열고 다음 시작 시 정리를 재시도한다.
+            pass
 
 
 def invoke(database, method, params):
@@ -56,6 +63,8 @@ def invoke(database, method, params):
         return result
     if method.startswith("drafts."):
         return drafts.invoke(database, method, params)
+    if method.startswith("attachments."):
+        return attachments.invoke(database, method, params)
     if method.startswith("library."):
         return library.invoke(database, method, params, writing.init_request, writing.snapshot_current_request)
     if method.startswith(("presets.", "requests.")):

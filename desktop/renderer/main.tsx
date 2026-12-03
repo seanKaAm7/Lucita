@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type SetStateAction } from "react";
 import { createRoot } from "react-dom/client";
 import { AISettings } from "./AISettings";
+import { AttachmentsPanel, MAX_GENERATION_ATTACHMENT_BYTES, useAttachments } from "./AttachmentsPanel";
 import { aiErrorMessage, type AISettings as Settings } from "./ai-bridge";
 import { isConflict, type DraftPreview, type LibraryNote, type NoteSummary, type SavedNote, type ThemeMode } from "./bridge";
 import { BEFORE_NOTE_CHANGE, DraftWorkspace } from "./DraftWorkspace";
@@ -218,6 +219,7 @@ interface NoteEditorProps {
 function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, ref }: NoteEditorProps) {
   const [draftPage, setDraftPage] = useState<{ id: string | null } | null>(null);
   const note = useNote(noteId, onStored, !draftPage && !settingsOpen);
+  const attachments = useAttachments(noteId);
   const input = useRef<HTMLTextAreaElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const previewInFlight = useRef(false);
@@ -234,6 +236,8 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
   const selection = aiSettings?.selection;
   const target = aiSettings?.providers.find((entry) => entry.id === selection?.provider);
   const generating = generatingTarget !== null;
+  const attachmentLimitExceeded = attachments.sendableBytes > MAX_GENERATION_ATTACHMENT_BYTES;
+  const attachmentsReady = attachments.items !== null && !attachments.loadFailed && !attachments.busy && !attachmentLimitExceeded;
 
   useLayoutEffect(() => {
     active.current = true;
@@ -301,7 +305,8 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
 
   async function generateDraft() {
     if (!selection || !target?.hasKey || generationInFlight.current || previewInFlight.current ||
-        openingHistory || note.isComposing.current || !note.currentText.current.trim()) return;
+        openingHistory || note.isComposing.current || !attachmentsReady ||
+        (!note.currentText.current.trim() && !attachments.sendableCount)) return;
     if (!canLeaveEditors()) return;
     generationInFlight.current = true;
     setGeneratingTarget(`${target.label} · ${selection.model}`);
@@ -310,7 +315,7 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
 
     try {
       const stored = await note.save();
-      if (!active.current || !stored?.text.trim()) return;
+      if (!active.current || !stored || (!stored.text.trim() && !attachments.sendableCount)) return;
       const request = await writing.getRequest({ noteId });
       if (!active.current) return;
       if (!matchesEditor(stored)) {
@@ -379,11 +384,35 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
   const viewDisabled = !note.saved || note.tooLong || note.composing ||
     note.saveError === "conflict" || previewing || openingHistory || generating;
   const viewing = preview !== null || history;
+  let generationDescription = "AI 설정에서 API 키를 등록하고 모델을 선택하세요.";
+  if (generatingTarget) generationDescription = `${generatingTarget}에서 AI 초안을 만드는 중이에요.`;
+  else if (selection && target?.hasKey) {
+    if (attachmentLimitExceeded) generationDescription = "전송할 텍스트·코드 첨부의 합계를 8 MiB 이하로 줄여 주세요.";
+    else if (!attachmentsReady) generationDescription = "첨부 목록을 확인한 뒤 초안을 만들 수 있어요.";
+    else if (attachments.sendableCount) {
+      generationDescription = `저장한 메모와 작성 조건, 본문·참고로 지정한 텍스트·코드 ${attachments.sendableCount}개를 ${target.label} · ${selection.model}에 전송합니다.`;
+    } else generationDescription = `저장한 메모와 작성 조건을 ${target.label} · ${selection.model}에 전송합니다.`;
+  }
 
   return (
     <div className="editor-shell">
       <main className="workspace" hidden={draftPage !== null}>
-        <section className="document" hidden={viewing} aria-labelledby="note-heading">
+        <section
+          className="document"
+          hidden={viewing}
+          aria-labelledby="note-heading"
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = generationInFlight.current ? "none" : "copy";
+          }}
+          onDrop={(event) => {
+            const files = Array.from(event.dataTransfer.files);
+            if (!files.length) return;
+            event.preventDefault();
+            if (!generationInFlight.current) void attachments.addFiles(files);
+          }}
+        >
           <header className="document-header note-heading">
             <h1 id="note-heading">{hasNoteText ? "작업 메모" : "새 글"}</h1>
             <div className="editor-buttons">
@@ -422,7 +451,14 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
             onBlur={() => {
               if (!note.saveError) void note.save();
             }}
+            onPaste={(event) => {
+              const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
+              if (!images.length) return;
+              if (!event.clipboardData.getData("text/plain")) event.preventDefault();
+              if (!generationInFlight.current) void attachments.addFiles(images);
+            }}
           />
+          <AttachmentsPanel attachments={attachments} locked={generating} />
           <WritingSettings key={noteId} noteId={noteId} />
         </section>
 
@@ -476,18 +512,14 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
                   type="button"
                   className="primary"
                   aria-describedby="ai-generation-target"
-                  disabled={viewDisabled || !hasNoteText || !target?.hasKey}
+                  disabled={viewDisabled || (!hasNoteText && !attachments.sendableCount) || !target?.hasKey || !attachmentsReady}
                   onClick={() => void generateDraft()}
                 >
                   {generating ? "AI 초안 만드는 중…" : "AI 초안 만들기"}
                 </button>
               </div>
               <p className="ai-generation-target" id="ai-generation-target" role="status">
-                {generatingTarget
-                  ? `${generatingTarget}에서 AI 초안을 만드는 중이에요.`
-                  : selection && target?.hasKey
-                  ? `저장한 메모와 작성 조건을 ${target.label} · ${selection.model}에 전송합니다.`
-                  : "AI 설정에서 API 키를 등록하고 모델을 선택하세요."}
+                {generationDescription}
               </p>
             </div>
           )}

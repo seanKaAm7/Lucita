@@ -45,10 +45,11 @@ class FixtureKeychain:
 
 
 class FixtureProvider:
-    def __init__(self, label, models_by_key, tokens):
+    def __init__(self, label, models_by_key, tokens, *, expect_attachments=False):
         self.label = label
         self.models_by_fingerprint = {fingerprint(key): models for key, models in models_by_key.items()}
         self.tokens = tokens
+        self.expect_attachments = expect_attachments
 
     def list_models(self, key):
         try:
@@ -57,9 +58,23 @@ class FixtureProvider:
             raise RequestError("AI_AUTH", "합성 키 인증에 실패했습니다.") from None
 
     def generate(self, key, model, instructions, text):
-        conditions = json.loads(instructions.splitlines()[-1])
+        conditions = json.loads(next((line for line in instructions.splitlines() if line.startswith("{")), "{}"))
+        if self.expect_attachments:
+            try:
+                payload = json.loads(text)
+            except ValueError:
+                raise RequestError("INVALID_PARAMS", "합성 첨부 입력을 확인하세요.") from None
+            expected = [
+                {"kind": "text", "purpose": "body", "placementHint": "첫 번째 예제 아래",
+                 "content": "본문에 사용할 합성 자료\n"},
+                {"kind": "code", "purpose": "reference", "placementHint": "",
+                 "content": "sample = [1, 2]\n"},
+            ]
+            if not isinstance(payload, dict) or set(payload) != {"note", "attachments"} or payload["attachments"] != expected:
+                raise RequestError("INVALID_PARAMS", "합성 본문·참고 첨부의 전달 범위를 확인하세요.")
+            text = payload["note"]
         if (model not in self.list_models(key) or "중첩 리스트" not in text
-                or conditions["mustInclude"] != "얕은 복사" or conditions["exclude"] != "측정하지 않은 시간"):
+                or conditions.get("mustInclude") != "얕은 복사" or conditions.get("exclude") != "측정하지 않은 시간"):
             raise RequestError("INVALID_PARAMS", "합성 메모와 작성 조건을 확인하세요.")
         return {
             "markdown": "# 리스트 복사 실험\n\n합성 초안입니다. 얕은 복사에서는 중첩 리스트를 공유합니다.",
@@ -89,6 +104,6 @@ if __name__ == "__main__":
         }, (17, 9, 26)),
         "gemini": FixtureProvider("Gemini", {
             "devlog-e2e-gemini": ["fixture-gemini"],
-        }, (None, 6, None)),
+        }, (None, 6, None), expect_attachments=True),
     }
     sys.exit(main.main())

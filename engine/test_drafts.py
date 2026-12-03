@@ -83,7 +83,7 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(drafts_list, [])
         self.assertEqual(snapshot["snapshotId"], snapshot_id)
         self.assertEqual(ai_service.selected(self.db), {"provider": "gemini", "model": "sample"})
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (3,))
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (main.SCHEMA_VERSION,))
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_generate_saves_distinct_drafts_and_preserves_note_and_snapshot(self):

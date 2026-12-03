@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('devlog', {
   attachments: {
+    preview: params => ipcRenderer.invoke('attachments.preview', params),
     pick: params => ipcRenderer.invoke('attachments.pick', params),
     add: params => ipcRenderer.invoke('attachments.add', params),
     list: params => ipcRenderer.invoke('attachments.list', params),

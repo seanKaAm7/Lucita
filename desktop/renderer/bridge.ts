@@ -45,9 +45,35 @@ interface DraftBridge {
   save(params: { id: string; expectedRevision: number; markdown: string }): Promise<StoredDraft>;
 }
 
+export type AttachmentPurpose = "body" | "reference" | "excluded";
+
+export interface Attachment {
+  id: string;
+  noteId: string;
+  revision: number;
+  kind: "text" | "code" | "image";
+  originalName: string;
+  contentHash: string;
+  byteSize: number;
+  mediaType: string;
+  purpose: AttachmentPurpose;
+  placementHint: string;
+  rightsStatus: string;
+}
+
+interface AttachmentBridge {
+  pick(params: { noteId: string }): Promise<Attachment | null>;
+  add(params: { noteId: string; originalName: string; bytes: Uint8Array }): Promise<Attachment>;
+  preview(params: { id: string }): Promise<{ mediaType: string; dataBase64: string }>;
+  list(params: { noteId: string }): Promise<Attachment[]>;
+  update(params: { id: string; expectedRevision: number; purpose: AttachmentPurpose; placementHint: string }): Promise<Attachment>;
+  remove(params: { id: string; expectedRevision: number }): Promise<{ ok: true }>;
+}
+
 interface DevLogBridge {
   ai: AIBridge;
   drafts: DraftBridge;
+  attachments: AttachmentBridge;
   getNote(): Promise<SavedNote>;
   saveNote(text: string, expectedRevision: number): Promise<SavedNote>;
   preview(revision: number): Promise<DraftPreview>;

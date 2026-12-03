@@ -59,3 +59,13 @@ Impeccable 검사에서 자동 지적은 없었다. 실제 화면에서 두 모�
 개인 키나 실제 제공자 호출은 사용하지 않았다. OS VoiceOver 수동 검사, 서명·공증과 다른 macOS 버전은 미검증이다. 이번 E2E는 첨부·블록 편집·공개 발행을 실행하지 않는다.
 
 [라이트 초안 목록](docs/design-review/ai/fixture-draft-list-light.png) · [좁은 다크 초안 편집](docs/design-review/ai/fixture-draft-narrow-dark.png)
+
+## T00d~T04d · 첨부 가져오기와 블록 편집
+
+v3 패키지 엔진으로 임시 DB에 저장한 한글 메모와 모델 선택을 새 arm64 패키지(v4)에서 다시 읽었다. 엔진 테스트 53개(임시 macOS Keychain 포함), Node 테스트 5개와 개발 로그 테스트 2개가 통과했다. 저장 도중 실패·재시작 정리, 손상된 첨부의 해시 확인, 용도에 따른 생성 입력과 스냅샷을 검사했다. 기존 메모·초안 복구 및 독립 Astro 블로그 3페이지 빌드도 확인했다.
+
+화면 검수 중 코드 첨부가 전송 개수와 원문 미리보기에서 빠지는 문제를 수정했다. 첨부 용도 선택기에 표시된 이름을 명시적으로 연결해 키보드로 같은 컨트롤을 찾을 수 있게 했다. Impeccable 자동 검사와 패키지 화면을 함께 검수했다.
+
+원본 arm64 앱에서 파일 선택(선택 창 반환값만 대체), 이미지 붙여넣기, 드롭, 미리보기, 용도·위치 저장, 제거·재실행 복구를 확인했다. 합성 제공자를 연결한 패키지에서는 본문·참고 자료만 전달됐고, 블록을 편집한 뒤 전체 Markdown과 재실행 시 복구한 내용이 일치했다. 실제 계정이나 개인 파일은 사용하지 않았다. 이미지의 AI 분석과 영구 블록 고정·부분 재작성은 후속 작업이다.
+
+[첨부 라이트](docs/design-review/attachments/fixture-attachments-light.png) · [첨부 다크](docs/design-review/attachments/fixture-attachments-dark.png) · [블록 편집 라이트](docs/design-review/ai/fixture-draft-block-light.png) · [좁은 다크 블록 편집](docs/design-review/ai/fixture-draft-block-narrow-dark.png)

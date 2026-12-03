@@ -38,6 +38,7 @@ DB 버전 3은 기존 버전 0~2를 순차 이전한다. drafts 테이블과 색
 |---|---|---|
 | attachments.pick | {noteId} | attachment 또는 선택 취소 시 null |
 | attachments.add | {noteId,originalName,bytes} | attachment |
+| attachments.preview | {id} | {mediaType,dataBase64}. 저장된 복사본의 해시를 확인한 뒤 미리보기를 연다. |
 | attachments.list | {noteId} | attachment[] |
 | attachments.update | {id,expectedRevision,purpose,placementHint} | 새 revision의 attachment |
 | attachments.remove | {id,expectedRevision} | {ok:true} |

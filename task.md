@@ -25,7 +25,6 @@ T00b~T04b 증빙은 walkthrough.md의 단계 1 첫 구현 참조. 다음 T00c는
 - T02c (Backend, 완료): DB v3 이전, 생성 초안과 사용량의 원자 저장, 독립 초안 revision.
 - T03c (Automation, 완료): 패키지에서 초안 수정·메모 전환·재실행 복구 검증.
 - T04c (총괄, 완료): IPC 통합, 기존 메모와 AI 설정 회귀, Impeccable 화면 검수.
-- T00d (다음): 첨부 파일 가져오기와 블록 문서 변환의 실행 스키마·fixture를 확정하고 위 후속 계약을 구현한다.
-
-- T00d 계약 확정. 자료 등록·목록·용도·삭제와 Markdown 블록 왕복 예시를 docs/draft-contract.md 및 contracts/fixtures/attachment-blocks.json에 기록했다.
-- T01d~T04d 진행 중. renderer의 첨부·블록 편집, 엔진의 비공개 파일 보관과 생성 입력, 독립 패키지 E2E, 총괄 IPC·통합 검증으로 분담했다.
+- T00d (완료): 자료 등록·목록·용도·삭제와 Markdown 블록 왕복 예시를 docs/draft-contract.md 및 contracts/fixtures/attachment-blocks.json에 기록했다.
+- T01d~T04d (완료): 비공개 파일 보관과 미리보기, 첨부 용도·배치 지정, 텍스트·코드 생성 입력, 블록 직접 편집과 재실행 복구를 원본 및 합성 제공자 패키지에서 검증했다.
+- T00e (다음): 블록 ID와 고정 상태를 영속화하고 부분 AI 수정 제안·diff 수락·취소 및 충돌 처리 계약을 확정한다.
