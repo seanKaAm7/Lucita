@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { aiErrorMessage, providerLabel, type AIProvider, type AISelection } from "./ai-bridge";
 import { isConflict, type DraftProposal, type DraftSummary, type StoredDraft } from "./bridge";
+import { DraftVersionHistory } from "./DraftVersionHistory";
 import { splitMarkdown, type MarkdownBlock } from "./markdown-blocks";
 import { ProposalReview } from "./ProposalReview";
 
@@ -27,7 +28,7 @@ const blockLabels: Record<MarkdownBlock["type"], string> = {
 };
 
 type EditableBlock = MarkdownBlock & { id: string | null; locked: boolean };
-type DraftAction = "load" | "save" | "lock" | "accept" | "reject" | "rewrite";
+type DraftAction = "load" | "save" | "lock" | "accept" | "reject" | "rewrite" | "restore";
 
 function editorBlocks(draft: StoredDraft | null, markdown: string): EditableBlock[] {
   if (draft?.markdown === markdown && draft.blocks.length) return draft.blocks;
@@ -133,6 +134,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   const [instruction, setInstruction] = useState("");
   const [instructionComposing, setInstructionComposing] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const currentStored = useRef<StoredDraft | null>(null);
   const currentMarkdown = useRef("");
   const currentBlocks = useRef<EditableBlock[] | null>(null);
@@ -145,6 +147,8 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   const input = useRef<HTMLTextAreaElement>(null);
   const proposalHeading = useRef<HTMLHeadingElement>(null);
   const proposalToFocus = useRef<string | null>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const restoreHistoryFocus = useRef(false);
 
   const dirty = stored !== null && markdown !== stored.markdown;
   const tooLong = exceedsMarkdownLimit(markdown);
@@ -165,6 +169,12 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     proposalToFocus.current = null;
     proposalHeading.current.focus();
   }, [proposal?.id]);
+
+  useLayoutEffect(() => {
+    if (historyOpen || !restoreHistoryFocus.current || pending !== null) return;
+    restoreHistoryFocus.current = false;
+    historyButton.current?.focus();
+  }, [historyOpen, pending]);
 
   function setBlockView(rows: EditableBlock[] | null, index: number) {
     currentBlocks.current = rows;
@@ -279,20 +289,23 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     }
   }
 
-  async function changeDraft(action: "lock" | "accept" | "reject", change: (draft: StoredDraft) => Promise<StoredDraft>) {
+  async function changeDraft(action: "lock" | "accept" | "reject" | "restore", change: (draft: StoredDraft) => Promise<StoredDraft>) {
     const base = currentStored.current;
-    if (!base || activeAction.current || conflict || isComposing.current || currentMarkdown.current !== base.markdown) return;
+    if (!base || activeAction.current || (conflict && action !== "restore") || isComposing.current || currentMarkdown.current !== base.markdown) return false;
     activeAction.current = action;
     setPending(action);
     setMessage("");
     try {
       const result = await change(base);
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       reflectStored(result, true);
+      setConflict(false);
+      return true;
     } catch (error) {
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       if (isConflict(error)) setConflict(true);
       else setMessage(aiErrorMessage(error, "초안 변경을 저장하지 못했어요. 다시 시도해 주세요."));
+      return false;
     } finally {
       activeAction.current = null;
       if (mounted.current) setPending(null);
@@ -351,6 +364,23 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     return true;
   }
 
+  function openHistory() {
+    if (!currentStored.current || activeAction.current || !canLeave()) return;
+    setMessage("");
+    setHistoryOpen(true);
+  }
+
+  function closeHistory() {
+    restoreHistoryFocus.current = true;
+    setHistoryOpen(false);
+  }
+
+  async function restoreVersion(revision: number, expectedRevision: number) {
+    if (!await changeDraft("restore", () => window.devlog.drafts.restore({ id, revision, expectedRevision }))) return false;
+    closeHistory();
+    return true;
+  }
+
   useLayoutEffect(() => {
     mounted.current = true;
     heading.current?.focus();
@@ -371,7 +401,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   }, []);
 
   useEffect(() => {
-    if (!shortcutEnabled) return;
+    if (!shortcutEnabled || historyOpen) return;
     function handleSave(event: KeyboardEvent) {
       if (event.defaultPrevented || (!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey ||
           event.key.toLowerCase() !== "s" || event.isComposing || isComposing.current || event.keyCode === 229) return;
@@ -380,7 +410,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     }
     window.addEventListener("keydown", handleSave, true);
     return () => window.removeEventListener("keydown", handleSave, true);
-  }, [shortcutEnabled, conflict]);
+  }, [shortcutEnabled, conflict, historyOpen]);
 
   function discardChanges() {
     const base = currentStored.current;
@@ -398,16 +428,19 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   return (
     <>
       <main className="workspace">
-        <section className="document" aria-labelledby="ai-draft-heading">
+        <section className="document" hidden={historyOpen} aria-labelledby="ai-draft-heading">
           <header className="document-header note-heading">
             <div>
               <h1 id="ai-draft-heading" ref={heading} tabIndex={-1}>AI 초안</h1>
               {stored && <p className="draft-metadata">{providerLabel(providers, stored.provider)} · {stored.model} · 초안 버전 {stored.revision}</p>}
             </div>
             {stored && (
-              <button type="button" className="retry" disabled={composing || instructionComposing || pending !== null} onClick={toggleBlocks}>
-                {blocks ? "Markdown 편집" : "블록 편집"}
-              </button>
+              <div className="editor-buttons">
+                <button type="button" className="retry" ref={historyButton} disabled={pending !== null} onClick={openHistory}>초안 이력</button>
+                <button type="button" className="retry" disabled={composing || instructionComposing || pending !== null} onClick={toggleBlocks}>
+                  {blocks ? "Markdown 편집" : "블록 편집"}
+                </button>
+              </div>
             )}
           </header>
 
@@ -514,9 +547,16 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
             />
           )}
         </section>
+        {historyOpen && <DraftVersionHistory id={id} restoring={pending === "restore"} conflict={conflict} onRestore={restoreVersion} />}
       </main>
 
-      <footer className="action-bar draft-action-bar">
+      {historyOpen ? (
+        <footer className="action-bar draft-action-bar">
+          <div className="actions draft-list-actions">
+            <button type="button" className="retry" disabled={pending === "restore"} onClick={closeHistory}>초안 편집</button>
+          </div>
+        </footer>
+      ) : <footer className="action-bar draft-action-bar">
         <div className="actions">
           <div className="feedback">
             {stored && <p className="save-status" role="status" data-tone={dirty || pending ? "idle" : "saved"}>{status}</p>}
@@ -539,7 +579,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
             )}
           </div>
         </div>
-      </footer>
+      </footer>}
     </>
   );
 }

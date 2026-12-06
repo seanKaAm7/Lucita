@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld('devlog', {
     remove: params => ipcRenderer.invoke('attachments.remove', params),
   },
   drafts: {
+    versions: params => ipcRenderer.invoke('drafts.versions', params),
+    version: params => ipcRenderer.invoke('drafts.version', params),
+    restore: params => ipcRenderer.invoke('drafts.restore', params),
     saveBlock: params => ipcRenderer.invoke('drafts.saveBlock', params),
     lock: params => ipcRenderer.invoke('drafts.lock', params),
     accept: params => ipcRenderer.invoke('drafts.accept', params),

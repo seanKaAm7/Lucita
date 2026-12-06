@@ -82,7 +82,7 @@ class BlockRewriteTests(unittest.TestCase):
         self.assertEqual([block["type"] for block in migrated["blocks"]], ["heading", "paragraph", "paragraph", "code", "raw"])
         self.assertEqual("".join(block["text"] for block in migrated["blocks"]), MARKDOWN)
         self.assertEqual(migrated, self.reopen(draft_id))
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (5,))
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (main.SCHEMA_VERSION,))
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_round_trip_and_boundaries_with_fixture(self):

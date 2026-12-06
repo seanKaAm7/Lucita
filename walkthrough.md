@@ -81,3 +81,11 @@ Impeccable 검사와 라이트·다크 화면 검수를 진행했다. 좁은 폭
 [라이트 수정 제안](docs/design-review/ai/fixture-draft-rewrite-narrow-light.png) · [다크 수정 제안](docs/design-review/ai/fixture-draft-rewrite-narrow-dark.png) · [고정된 제목](docs/design-review/ai/fixture-draft-locked-narrow-dark.png)
 
 최종 패키지에서 키보드로 수정 요청을 열 때 입력란이 즉시 포커스를 받고 응답 뒤에는 비교 제목으로 이동하는지 확인했다. 지연된 포커스 처리를 제거한 뒤 연속 요청·취소·수락 및 패키지 E2E 네 시나리오가 통과했다.
+
+## T00f~T04f · 초안 이력 비교와 복원
+
+v5 패키지 엔진에 저장된 버전 8을 v6 패키지 엔진으로 열었다. 버전 8을 첫 이력으로 읽고 본문을 편집해 버전 9를 만든 뒤, 버전 8의 본문·블록 ID·고정을 버전 10으로 복원했다. 앱 재시작 후 버전 9, 원본 메모, 첨부 바이트와 CRLF가 보존됐다.
+
+엔진 테스트 66개(임시 Keychain 포함), Node 테스트 5개, 로그 테스트 2개와 macOS arm64 패키지 E2E 네 시나리오를 통과했다. 패키지에서는 합성 문단의 편집·고정·AI 수정 수락 이력을 비교하고 키보드로 복원했다. 복원 후 사용량과 다른 초안은 그대로였고, 이전 버전으로 보낸 중복 복원 요청은 충돌 처리됐다.
+
+Impeccable 검사와 실제 라이트·다크 화면에서 변경 문단 강조와 블록 고정 상태 표시를 확인했다. 넓은 창은 두 버전을 좌우로, 좁은 창은 위아래로 배치한다. [라이트 화면](docs/design-review/ai/fixture-draft-history-light.png) · [좁은 다크 화면](docs/design-review/ai/fixture-draft-history-narrow-dark.png)

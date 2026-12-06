@@ -47,6 +47,19 @@ export interface StoredBlock extends MarkdownBlock {
   locked: boolean;
 }
 
+export interface DraftVersionSummary {
+  revision: number;
+  createdAt: number;
+  reason: "baseline" | "generate" | "edit" | "lock" | "accept" | "restore";
+  sourceRevision: number | null;
+}
+
+export interface DraftVersion extends DraftVersionSummary {
+  id: string;
+  markdown: string;
+  blocks: StoredBlock[];
+}
+
 export interface DraftProposal extends AISelection {
   id: string;
   blockId: string;
@@ -64,6 +77,9 @@ interface DraftBridge {
   lock(params: { id: string; blockId: string; expectedRevision: number; locked: boolean }): Promise<StoredDraft>;
   accept(params: { id: string; proposalId: string; expectedRevision: number }): Promise<StoredDraft>;
   reject(params: { id: string; proposalId: string }): Promise<StoredDraft>;
+  versions(params: { id: string }): Promise<DraftVersionSummary[]>;
+  version(params: { id: string; revision: number }): Promise<DraftVersion>;
+  restore(params: { id: string; revision: number; expectedRevision: number }): Promise<StoredDraft>;
 }
 
 export type AttachmentPurpose = "body" | "reference" | "excluded";

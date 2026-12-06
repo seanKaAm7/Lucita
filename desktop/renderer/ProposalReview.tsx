@@ -1,6 +1,7 @@
-import { useMemo, type Ref } from "react";
+import type { Ref } from "react";
 import { providerLabel, type AIProvider } from "./ai-bridge";
 import type { DraftProposal, StoredBlock } from "./bridge";
+import { MarkdownComparison } from "./MarkdownComparison";
 import "./proposals.css";
 
 interface ProposalReviewProps {
@@ -17,25 +18,7 @@ interface ProposalReviewProps {
   onReject: () => void;
 }
 
-function changedText(before: string, after: string) {
-  const left = [...before];
-  const right = [...after];
-  const commonLength = Math.min(left.length, right.length);
-  let prefix = 0;
-  while (prefix < commonLength && left[prefix] === right[prefix]) prefix++;
-  let suffix = 0;
-  while (prefix + suffix < commonLength && left[left.length - 1 - suffix] === right[right.length - 1 - suffix]) suffix++;
-  return {
-    prefix: left.slice(0, prefix).join(""),
-    suffix: left.slice(left.length - suffix).join(""),
-    removed: left.slice(prefix, left.length - suffix).join(""),
-    added: right.slice(prefix, right.length - suffix).join(""),
-  };
-}
-
 export function ProposalReview({ proposals, selected, blocks, providers, headingRef, busy, stale, locked, onSelect, onAccept, onReject }: ProposalReviewProps) {
-  const changes = useMemo(() => changedText(selected.before, selected.after), [selected.before, selected.after]);
-
   function targetLabel(proposal: DraftProposal) {
     const index = blocks.findIndex((block) => block.id === proposal.blockId);
     return index < 0 ? "삭제된 블록" : `블록 ${index + 1}`;
@@ -59,16 +42,7 @@ export function ProposalReview({ proposals, selected, blocks, providers, heading
         </div>
       )}
 
-      <div className="proposal-diff">
-        <figure>
-          <figcaption>원문</figcaption>
-          <pre tabIndex={0} aria-label="원문">{changes.prefix}{changes.removed && <del>{changes.removed}</del>}{changes.suffix}</pre>
-        </figure>
-        <figure>
-          <figcaption>수정안</figcaption>
-          <pre tabIndex={0} aria-label="수정안">{changes.prefix}{changes.added && <ins>{changes.added}</ins>}{changes.suffix}</pre>
-        </figure>
-      </div>
+      <MarkdownComparison before={selected.before} after={selected.after} beforeTitle="원문" afterTitle="수정안" />
 
       {stale && <p className="panel-status">초안 버전이 바뀌었어요. 이 수정안을 취소하고 현재 블록에서 다시 요청할 수 있어요.</p>}
       {!stale && locked && <p className="panel-status">이 제안의 대상 블록이 고정되어 있어요.</p>}

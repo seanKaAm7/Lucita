@@ -1,6 +1,7 @@
 from time import time
 from uuid import uuid4
 
+import draft_history
 import library
 import markdown_blocks
 from errors import RequestError
@@ -20,6 +21,9 @@ PARAMETER_KEYS = {
     "drafts.lock": {"id", "blockId", "expectedRevision", "locked"},
     "drafts.accept": {"id", "proposalId", "expectedRevision"},
     "drafts.reject": {"id", "proposalId"},
+    "drafts.versions": {"id"},
+    "drafts.version": {"id", "revision"},
+    "drafts.restore": {"id", "revision", "expectedRevision"},
 }
 
 
@@ -107,6 +111,7 @@ def create(database, note_id, snapshot_id, provider, model, markdown):
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (draft_id, note_id, snapshot_id, provider, model, markdown, INITIAL_REVISION, timestamp, timestamp))
     write_blocks(database, draft_id, markdown_blocks.reconcile([], markdown))
+    draft_history.record(database, draft_id, "generate")
     return draft_id
 
 
@@ -125,12 +130,9 @@ def get_draft(database, draft_id):
     if row is None:
         raise RequestError("NOT_FOUND", "초안을 찾을 수 없습니다.")
     draft = dict(zip((*METADATA_KEYS, "markdown", "snapshotId"), row))
-    draft["blocks"] = [
-        {"id": block_id, "type": kind, "text": text, "locked": bool(locked)}
-        for block_id, kind, text, locked in database.execute("""
-            SELECT id, type, text, locked FROM draft_blocks WHERE draft_id = ? ORDER BY position
-        """, (draft_id,))
-    ]
+    draft["blocks"] = draft_history.block_results(database.execute("""
+        SELECT id, type, text, locked FROM draft_blocks WHERE draft_id = ? ORDER BY position
+    """, (draft_id,)))
     draft["proposals"] = [dict(zip(PROPOSAL_FIELDS, proposal)) for proposal in database.execute(f"""
         SELECT {PROPOSAL_COLUMNS} FROM draft_proposals WHERE draft_id = ? AND status = 'pending' ORDER BY rowid DESC
     """, (draft_id,))]
@@ -142,11 +144,12 @@ def check_revision(draft, expected_revision):
         raise RequestError("CONFLICT", "초안의 저장 버전이 바뀌었습니다.")
 
 
-def update_draft(database, draft, markdown):
+def update_draft(database, draft, markdown, reason, source_revision=None):
     timestamp = max(draft["updatedAt"], now_seconds())
     database.execute("""
         UPDATE drafts SET markdown = ?, revision = revision + 1, updated_at = ? WHERE id = ?
     """, (markdown, timestamp, draft["id"]))
+    draft_history.record(database, draft["id"], reason, source_revision)
 
 
 def save_draft(database, draft_id, expected_revision, markdown):
@@ -155,7 +158,7 @@ def save_draft(database, draft_id, expected_revision, markdown):
         current = get_draft(database, draft_id)
         check_revision(current, expected_revision)
         write_blocks(database, draft_id, markdown_blocks.reconcile(current["blocks"], markdown))
-        update_draft(database, current, markdown)
+        update_draft(database, current, markdown, "edit")
         return get_draft(database, draft_id)
 
 
@@ -178,7 +181,7 @@ def save_block(database, draft_id, block_id, expected_revision, text):
             if not valid_markdown(markdown):
                 raise RequestError("INVALID_PARAMS", "초안은 최대 200000자까지 저장할 수 있습니다.")
             write_blocks(database, draft_id, blocks)
-            update_draft(database, current, markdown)
+            update_draft(database, current, markdown, "edit")
         return get_draft(database, draft_id)
 
 
@@ -190,7 +193,7 @@ def lock_block(database, draft_id, block_id, expected_revision, locked):
         block = find_block(current, block_id)
         if block["locked"] != locked:
             database.execute("UPDATE draft_blocks SET locked = ? WHERE id = ?", (locked, block_id))
-            update_draft(database, current, current["markdown"])
+            update_draft(database, current, current["markdown"], "lock")
         return get_draft(database, draft_id)
 
 
@@ -243,7 +246,7 @@ def accept_proposal(database, draft_id, proposal_id, expected_revision):
             raise RequestError("INVALID_PARAMS", "초안은 최대 200000자까지 저장할 수 있습니다.")
         database.execute("UPDATE draft_blocks SET text = ? WHERE id = ?", (block["text"], block["id"]))
         database.execute("UPDATE draft_proposals SET status = 'accepted' WHERE id = ?", (proposal_id,))
-        update_draft(database, current, markdown)
+        update_draft(database, current, markdown, "accept")
         return get_draft(database, draft_id)
 
 
@@ -252,6 +255,19 @@ def reject_proposal(database, draft_id, proposal_id):
         database.execute("BEGIN IMMEDIATE")
         get_pending_proposal(database, draft_id, proposal_id)
         database.execute("UPDATE draft_proposals SET status = 'rejected' WHERE id = ?", (proposal_id,))
+        return get_draft(database, draft_id)
+
+
+def restore_draft(database, draft_id, revision, expected_revision):
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        current = get_draft(database, draft_id)
+        check_revision(current, expected_revision)
+        if current["revision"] == revision:
+            return current
+        version = draft_history.get_version(database, draft_id, revision)
+        write_blocks(database, draft_id, version["blocks"])
+        update_draft(database, current, version["markdown"], "restore", revision)
         return get_draft(database, draft_id)
 
 
@@ -266,6 +282,12 @@ def invoke(database, method, params):
         raise invalid_params
     if method == "drafts.list":
         return list_drafts(database, identifier)
+    if method == "drafts.versions":
+        return draft_history.list_versions(database, identifier)
+    if "revision" in params and not valid_revision(params["revision"]):
+        raise invalid_params
+    if method == "drafts.version":
+        return draft_history.get_version(database, identifier, params["revision"])
     if method == "drafts.get":
         with database:
             database.execute("BEGIN")
@@ -280,6 +302,8 @@ def invoke(database, method, params):
     expected_revision = params["expectedRevision"]
     if not valid_revision(expected_revision):
         raise invalid_params
+    if method == "drafts.restore":
+        return restore_draft(database, identifier, params["revision"], expected_revision)
     if method == "drafts.lock":
         if type(params["locked"]) is not bool:
             raise invalid_params

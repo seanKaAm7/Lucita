@@ -64,3 +64,15 @@ attachment 필드는 앞 절의 Attachment 정의를 따른다. 위치 메모는
 제안은 id, blockId, baseRevision, before, after, provider, model, instruction을 보관한다. 생성은 저장된 선택 블록, 수정 지시, 동결한 작성 조건만 사용한다. 작성자가 수락할 때 대상, 고정 상태 및 기준 revision을 재검사하고 대상 밖 원문을 보존한다. 취소는 본문을 변경하지 않는다. 고정 변경과 수동 편집에는 저장 버전 검사를 적용한다. 모델 사용량은 제안 생성에 귀속된다. 한글 수정 지시는 공백을 제외한 내용이 있어야 하며 최대 8,000 코드포인트를 허용한다.
 
 제목과 문단은 AI 수정 대상이다. 고정된 블록도 작성자가 직접 수정할 수 있다. 전체 원문 편집에서 고정 블록의 귀속을 판정할 수 없으면 저장을 보류한다.
+
+## T00f · 초안 편집 이력
+
+초안별 revision이 증가할 때 같은 트랜잭션에서 해당 시점의 블록 ID·순서·원문·고정 상태를 기록한다. 스키마 v6으로 이전할 때 기존 초안은 이전 직전의 버전부터 이력을 제공한다. 당시 저장되지 않은 과거 편집은 재구성하지 않는다.
+
+| 메서드 | 인자 | 반환 |
+|---|---|---|
+| drafts.versions | id | 최신순 요약 배열 |
+| drafts.version | id, revision | 요약 및 id, markdown, blocks |
+| drafts.restore | id, revision, expectedRevision | 복원 후 StoredDraft |
+
+요약은 revision, createdAt(Unix 초), reason, sourceRevision을 가진다. reason은 baseline(이전 당시 상태), generate, edit, lock, accept, restore 중 하나다. 복원한 경우 sourceRevision은 선택한 과거 버전이고 나머지는 null이다. 현재 버전 복원은 그대로 반환하고 과거 버전 복원은 최신본 뒤에 새 버전으로 추가한다. 복원 시 현재 버전을 검사하고, 오래된 제안은 기존 수락 규칙에 따라 차단한다. 조회·복원은 로컬에서 처리한다.

@@ -57,12 +57,37 @@
 .proposal-diff del { background: light-dark(#f4ded8, #53362f); }
 .proposal-diff ins { background: light-dark(#dfe9db, #324d3e); }
 
+.draft-version-comparison { display: grid; gap: 20px; }
+
+.draft-lock-comparison {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+
+.draft-lock-comparison h2 { margin: 0; font-size: 0.9375rem; }
+
+.draft-lock-comparison ul { margin: 0; padding: 0; list-style: none; }
+
+.draft-lock-comparison li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding-block: 8px;
+  border-block-end: 1px solid var(--line);
+}
+
+.draft-lock-comparison li span { color: var(--secondary-ink); }
+
 @media (max-width: 600px) {
   .proposal-diff { gap: 12px; grid-template-columns: minmax(0, 1fr); }
   .proposal-diff pre { min-block-size: 64px; }
 }
 
 @media (max-width: 400px) {
-  .proposal-panel .primary, .draft-action-bar .primary { inline-size: auto; }
+  .proposal-panel .primary, .draft-action-bar .primary, .draft-version-history .primary { inline-size: auto; }
   .draft-action-bar .editor-buttons { margin-inline-start: auto; }
 }
