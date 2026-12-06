@@ -24,6 +24,14 @@ const acceptedRewrite = {
   instruction: '두 리스트가 무엇을 공유하는지 명확히 써 주세요.',
   response: '얕게 복사한 두 리스트는 요소로 들어 있는 리스트를 공유한다.',
 };
+const previewAddendum = [
+  '', '## 복사 결과 미리보기', '', '아직 저장하지 않은 합성 문단입니다.', '',
+  '- 바깥 리스트를 복사한다.', '- **중첩 리스트**를 바꾼다.', '',
+  '| 항목 | 결과 |', '| --- | --- |', '| 중첩 리스트 | 공유됨 |', '',
+  '[외부 참고 링크](https://preview-fixture.invalid/reference)', '',
+  '![외부 합성 그림](https://preview-fixture.invalid/image.png)', '',
+  '<mark data-preview-fixture="html">합성 원시 HTML</mark>', '',
+].join('\n');
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const text = (page, value) => page.getByText(value, { exact: true });
@@ -429,6 +437,92 @@ async function verifyHistoryRestore(app, page, locked, accepted) {
   return { restored, restoredHistory, usage };
 }
 
+async function verifyPreviewStructure(article) {
+  await article.getByRole('heading', { name: '얕은 복사 기록', exact: true }).waitFor();
+  await article.getByRole('heading', { name: '복사 결과 미리보기', exact: true }).waitFor();
+  assert.equal(await article.locator('p').filter({ hasText: '아직 저장하지 않은 합성 문단입니다.' }).count(), 1);
+  assert.equal(await article.getByRole('listitem').count(), 2);
+  assert.equal(await article.locator('strong').filter({ hasText: '중첩 리스트' }).count(), 1);
+  await article.getByRole('table').getByRole('cell', { name: '공유됨', exact: true }).waitFor();
+  assert.match(await article.locator('pre code').textContent(), /outer = \[\[1\]\]\ncloned = outer\.copy\(\)/);
+  assert.match(await article.locator('blockquote').textContent(), /실제 실험 기록과 별도로 둔 참고/);
+  await article.locator('span.article-link').filter({ hasText: '외부 참고 링크' }).click();
+  await text(article, '이미지 · 외부 합성 그림').waitFor();
+  assert.equal(await article.locator('a[href], img[src], [data-preview-fixture]').count(), 0);
+}
+
+async function verifyBlogPreview(app, page, saved, versions, usage) {
+  await button(page, 'Markdown 편집').press('Enter');
+  const editor = draftEditor(page);
+  const unsaved = saved.markdown + previewAddendum;
+  await editor.fill(unsaved);
+  const editedView = await editor.evaluate((field) => {
+    const start = field.value.indexOf('아직 저장하지 않은 합성 문단입니다.');
+    field.setSelectionRange(start, start + '아직 저장하지 않은 합성 문단입니다.'.length);
+    field.scrollTop = field.scrollHeight;
+    return { start: field.selectionStart, end: field.selectionEnd, scroll: field.scrollTop };
+  });
+  await text(page, '저장되지 않은 초안 변경 사항').waitFor();
+
+  const externalAddress = /^https?:\/\//;
+  const externalRequests = [];
+  const blockExternal = (route) => {
+    externalRequests.push(route.request().url());
+    return route.abort();
+  };
+  await page.route(externalAddress, blockExternal);
+  try {
+    const editorLocation = page.url();
+    const originalWindowSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize());
+    await setTheme(page, 'dark');
+    await button(page, '블로그 미리보기').press('Enter');
+    const heading = page.getByRole('heading', { name: '블로그 미리보기', exact: true });
+    await heading.waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent === '블로그 미리보기');
+    const article = page.getByRole('article', { name: '블로그 본문', exact: true });
+    await verifyPreviewStructure(article);
+    assert.equal(page.url(), editorLocation);
+    assert.equal(app.windows().length, 1);
+
+    const appearance = page.getByLabel('미리보기 외관', { exact: true });
+    await appearance.selectOption('light');
+    await page.locator('.blog-preview-page[data-blog-theme="light"]').waitFor();
+    assert.equal(await article.evaluate(node => getComputedStyle(node).colorScheme), 'light');
+    assert.equal(await page.evaluate(() => window.devlog.getTheme()), 'dark');
+    await heading.scrollIntoViewIfNeeded();
+    await captureWithoutOverflow(page, 'fixture-blog-preview-light.png');
+
+    await setTheme(page, 'light');
+    await appearance.selectOption('dark');
+    await page.locator('.blog-preview-page[data-blog-theme="dark"]').waitFor();
+    assert.equal(await article.evaluate(node => getComputedStyle(node).colorScheme), 'dark');
+    assert.equal(await page.evaluate(() => window.devlog.getTheme()), 'light');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(560, 700));
+    await page.waitForFunction(() => innerWidth <= 560);
+    await captureWithoutOverflow(page, 'fixture-blog-preview-narrow-dark.png');
+
+    await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height), originalWindowSize);
+    await page.waitForFunction(() => innerWidth > 560);
+    await button(page, '초안 편집').press('Enter');
+    await editor.waitFor();
+    await page.waitForFunction(() => document.activeElement?.textContent === '블로그 미리보기');
+    assert.equal(await editor.inputValue(), unsaved);
+    assert.deepEqual(await editor.evaluate((field) => ({
+      start: field.selectionStart, end: field.selectionEnd, scroll: field.scrollTop,
+    })), editedView);
+    assert.deepEqual(externalRequests, []);
+  } finally {
+    await page.unroute(externalAddress, blockExternal);
+  }
+
+  assert.deepEqual(await readDraft(page, saved.id), saved);
+  assert.deepEqual(await listDraftVersions(page, saved.id), versions);
+  assert.deepEqual(await page.evaluate(() => window.devlog.ai.usage()), usage);
+  await assertOriginalNote(page);
+  await button(page, '변경 취소').press('Enter');
+  assert.equal(await editor.inputValue(), saved.markdown);
+}
+
 async function verifyDraftsAfterNoteSwitch(page, storedDraft) {
   await button(page, '메모 편집').click();
   const library = page.getByRole('navigation', { name: '내 메모' });
@@ -568,10 +662,11 @@ async function verifyOfflineUI(directory) {
     assert.deepEqual(await page.evaluate(() => window.devlog.ai.usage()), restoredUsage);
     assert.deepEqual(await readDraft(page, gemini.id), gemini);
     await assertOriginalNote(page);
+    await verifyBlogPreview(app, page, restored, restoredHistory, restoredUsage);
   } finally {
     await app.close();
   }
-  console.log('복제 패키지 합성 AI 생성·블록 고정·수정안·이력 비교/복원·재실행·원본 및 사용량 보존·외관 검증 통과');
+  console.log('복제 패키지 합성 생성·수정·이력 복원·블로그 미리보기·원본 및 사용량 보존·외관 검증 통과');
 }
 
 async function assertOriginalNote(page) {

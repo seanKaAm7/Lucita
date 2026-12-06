@@ -1,23 +1,13 @@
+@import './article-prose.css';
+
 :root {
   color-scheme: light dark;
-  --paper: light-dark(#fbf9f3, #1d201d);
-  --ink: light-dark(#252a24, #eceee6);
-  --quiet: light-dark(#545d50, #b2b9ac);
-  --link: light-dark(#25614a, #a1d5b8);
-  --line: light-dark(#d2d6c9, #454d42);
-  --surface: light-dark(#f0f2e9, #282e28);
-  --selected: light-dark(#cfe5d6, #354b3c);
-  --sans: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
-  --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   --gutter: 2rem;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--sans);
   font-synthesis-weight: none;
 }
-
-:root[data-blog-theme='light'] { color-scheme: light; }
-:root[data-blog-theme='dark'] { color-scheme: dark; }
 
 *, *::before, *::after { box-sizing: border-box; }
 ::selection { background: var(--selected); color: var(--ink); }
@@ -290,51 +280,6 @@ select:hover, .copy-button:hover { background: var(--surface); }
 .article-toc ul { margin-block-start: 0.625rem; }
 .article-toc li + li { margin-block-start: 0.5625rem; }
 
-.article-prose {
-  grid-area: prose;
-  max-inline-size: 70ch;
-  font-size: 1.0625rem;
-  line-height: 1.85;
-  overflow-wrap: anywhere;
-  word-break: keep-all;
-}
-
-.article-prose > :first-child { margin-block-start: 0; }
-
-.article-prose :is(h2, h3) {
-  margin-block: 2.125rem 0.625rem;
-  line-height: 1.4;
-  letter-spacing: -0.024em;
-  scroll-margin-block-start: 1.5rem;
-}
-
-.article-prose h2 { font-size: 1.625rem; }
-.article-prose h3 { font-size: 1.25rem; }
-.article-prose p { margin-block: 0.875rem; }
-.article-prose code { font-family: var(--mono); }
-
-.article-prose :not(pre) > code {
-  background: var(--surface);
-  padding: 0.125em 0.25em;
-  border-radius: 0.1875rem;
-  font-size: 0.875em;
-}
-
-.article-prose pre {
-  overflow-x: auto;
-  margin-block: 1rem 1.25rem;
-  padding: 1rem 1.125rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--surface);
-  font: 0.875rem/1.65 var(--mono);
-  word-break: normal;
-}
-
-.article-prose .astro-code span:not(.line) {
-  color: light-dark(var(--shiki-light, var(--ink)), var(--shiki-dark, var(--ink)));
-}
-
 .code-block {
   margin-block: 1rem 1.25rem;
   border: 1px solid var(--line);
@@ -378,5 +323,4 @@ select:hover, .copy-button:hover { background: var(--surface); }
   .post-list-item .post-meta { flex-direction: row; padding-block-start: 0; }
   .article-header { padding-block: 1.5rem; }
   .article-content { margin-block-start: 1.5rem; }
-  .article-prose { font-size: 1rem; }
 }

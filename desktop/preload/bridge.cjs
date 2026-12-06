@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('devlog', {
   getNote: () => ipcRenderer.invoke('notes.get'),
   saveNote: (text, expectedRevision) => ipcRenderer.invoke('notes.save', text, expectedRevision),
   preview: revision => ipcRenderer.invoke('drafts.preview', revision),
+  getSystemAppearance: () => ipcRenderer.invoke('theme.systemAppearance'),
   getTheme: () => ipcRenderer.invoke('theme.get'),
   setTheme: mode => ipcRenderer.invoke('theme.set', mode),
 });

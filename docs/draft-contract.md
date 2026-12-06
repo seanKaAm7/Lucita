@@ -76,3 +76,7 @@ attachment 필드는 앞 절의 Attachment 정의를 따른다. 위치 메모는
 | drafts.restore | id, revision, expectedRevision | 복원 후 StoredDraft |
 
 요약은 revision, createdAt(Unix 초), reason, sourceRevision을 가진다. reason은 baseline(이전 당시 상태), generate, edit, lock, accept, restore 중 하나다. 복원한 경우 sourceRevision은 선택한 과거 버전이고 나머지는 null이다. 현재 버전 복원은 그대로 반환하고 과거 버전 복원은 최신본 뒤에 새 버전으로 추가한다. 복원 시 현재 버전을 검사하고, 오래된 제안은 기존 수락 규칙에 따라 차단한다. 조회·복원은 로컬에서 처리한다.
+
+## T00g · 로컬 블로그 미리보기
+
+미리보기 입력은 현재 편집 버퍼의 Markdown이다. 초안 저장, 새 revision, AI 사용량, 공개 배포를 발생시키지 않는다. 읽기 화면은 공개 Astro 본문의 색·서체·코드 스타일을 공유한다. Markdown 링크는 표시용이며 이미지 위치는 대체 텍스트로 나타낸다. 사용자 HTML을 실행하거나 파일·외부 이미지를 읽지 않는다. 앱과 별도로 읽기 외관을 선택한다. 시스템 외관은 Electron main의 theme.systemAppearance에서 읽는다.

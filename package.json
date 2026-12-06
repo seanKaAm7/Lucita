@@ -14,13 +14,15 @@
     "e2e": "node tests/e2e/smoke.cjs && node tests/e2e/writing.cjs && node tests/e2e/ai.cjs && node tests/e2e/attachments.cjs"
   },
   "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
     "electron": "42.8.0",
     "electron-builder": "26.15.3",
     "playwright": "1.63.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
     "typescript": "6.0.3",
     "vite": "8.1.5"
   },

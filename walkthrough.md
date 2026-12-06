@@ -89,3 +89,11 @@ v5 패키지 엔진에 저장된 버전 8을 v6 패키지 엔진으로 열었다
 엔진 테스트 66개(임시 Keychain 포함), Node 테스트 5개, 로그 테스트 2개와 macOS arm64 패키지 E2E 네 시나리오를 통과했다. 패키지에서는 합성 문단의 편집·고정·AI 수정 수락 이력을 비교하고 키보드로 복원했다. 복원 후 사용량과 다른 초안은 그대로였고, 이전 버전으로 보낸 중복 복원 요청은 충돌 처리됐다.
 
 Impeccable 검사와 실제 라이트·다크 화면에서 변경 문단 강조와 블록 고정 상태 표시를 확인했다. 넓은 창은 두 버전을 좌우로, 좁은 창은 위아래로 배치한다. [라이트 화면](docs/design-review/ai/fixture-draft-history-light.png) · [좁은 다크 화면](docs/design-review/ai/fixture-draft-history-narrow-dark.png)
+
+## T00g~T04g · 블로그 미리보기
+
+공개 Astro 템플릿과 Electron 미리보기가 본문 CSS를 공유한다. 임시 프로필의 macOS arm64 패키지에서 미저장 한글 Markdown의 제목·목록·강조·표·코드·인용·이미지 대체 텍스트를 확인했다. 링크를 눌러도 페이지 이동이나 HTTP 요청이 발생하지 않았다. 키보드로 편집기로 돌아온 뒤 원문, 선택 위치와 스크롤을 대조했다. 원본 메모, 저장 이력, 사용량도 동일했다.
+
+패키지 E2E 네 시나리오, Node 테스트 5개, 로그 테스트 2개, Astro 하위 경로 3페이지 빌드가 통과했다. Impeccable 검사와 실제 화면에서 앱과 본문의 외관 조합을 확인했다. npm 감사 결과는 변경 전후 모두 19건(중간 12, 높음 6, 심각 1)이다.
+
+[라이트 본문](docs/design-review/ai/fixture-blog-preview-light.png) · [좁은 다크 본문](docs/design-review/ai/fixture-blog-preview-narrow-dark.png)

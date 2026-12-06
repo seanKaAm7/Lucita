@@ -122,6 +122,7 @@ interface DevLogBridge {
   readVersion(params: { noteId: string; revision: number }): Promise<LibraryNote>;
   previewNote(params: { noteId: string; revision: number }): Promise<DraftPreview>;
   getTheme(): Promise<ThemeMode>;
+  getSystemAppearance(): Promise<Exclude<ThemeMode, "system">>;
   setTheme(mode: ThemeMode): Promise<ThemeMode>;
 }
 

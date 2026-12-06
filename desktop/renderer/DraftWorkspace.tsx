@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { aiErrorMessage, providerLabel, type AIProvider, type AISelection } from "./ai-bridge";
+import { BlogDraftPreview } from "./BlogDraftPreview";
 import { isConflict, type DraftProposal, type DraftSummary, type StoredDraft } from "./bridge";
 import { DraftVersionHistory } from "./DraftVersionHistory";
 import { splitMarkdown, type MarkdownBlock } from "./markdown-blocks";
@@ -29,6 +30,15 @@ const blockLabels: Record<MarkdownBlock["type"], string> = {
 
 type EditableBlock = MarkdownBlock & { id: string | null; locked: boolean };
 type DraftAction = "load" | "save" | "lock" | "accept" | "reject" | "rewrite" | "restore";
+
+interface DraftEditorPosition {
+  workspaceTop: number;
+  inputTop: number;
+  inputLeft: number;
+  selectionStart: number;
+  selectionEnd: number;
+  selectionDirection: "forward" | "backward" | "none";
+}
 
 function editorBlocks(draft: StoredDraft | null, markdown: string): EditableBlock[] {
   if (draft?.markdown === markdown && draft.blocks.length) return draft.blocks;
@@ -135,6 +145,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   const [instructionComposing, setInstructionComposing] = useState(false);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [blogMarkdown, setBlogMarkdown] = useState<string | null>(null);
   const currentStored = useRef<StoredDraft | null>(null);
   const currentMarkdown = useRef("");
   const currentBlocks = useRef<EditableBlock[] | null>(null);
@@ -144,11 +155,14 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   const isInstructionComposing = useRef(false);
   const mounted = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
+  const workspace = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const proposalHeading = useRef<HTMLHeadingElement>(null);
   const proposalToFocus = useRef<string | null>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const restoreHistoryFocus = useRef(false);
+  const blogPreviewButton = useRef<HTMLButtonElement>(null);
+  const editorPosition = useRef<DraftEditorPosition | null>(null);
 
   const dirty = stored !== null && markdown !== stored.markdown;
   const tooLong = exceedsMarkdownLimit(markdown);
@@ -163,6 +177,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   const supportedBlock = block?.type === "heading" || block?.type === "paragraph";
   const instructionTooLong = [...instruction].length > MAX_INSTRUCTION_LENGTH;
   const actionBlocked = dirty || pending !== null || composing || instructionComposing || conflict;
+  const blogOpen = blogMarkdown !== null;
 
   useLayoutEffect(() => {
     if (!proposal?.id || proposalToFocus.current !== proposal.id || !proposalHeading.current) return;
@@ -175,6 +190,20 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     restoreHistoryFocus.current = false;
     historyButton.current?.focus();
   }, [historyOpen, pending]);
+
+  useLayoutEffect(() => {
+    const position = editorPosition.current;
+    if (blogOpen || !position) return;
+    editorPosition.current = null;
+    const editor = input.current;
+    if (editor) {
+      editor.setSelectionRange(position.selectionStart, position.selectionEnd, position.selectionDirection);
+      editor.scrollTop = position.inputTop;
+      editor.scrollLeft = position.inputLeft;
+    }
+    blogPreviewButton.current?.focus({ preventScroll: true });
+    if (workspace.current) workspace.current.scrollTop = position.workspaceTop;
+  }, [blogOpen]);
 
   function setBlockView(rows: EditableBlock[] | null, index: number) {
     currentBlocks.current = rows;
@@ -375,6 +404,24 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     setHistoryOpen(false);
   }
 
+  function openBlogPreview() {
+    if (!currentStored.current || activeAction.current || isComposing.current || isInstructionComposing.current) return;
+    const editor = input.current;
+    if (editor) {
+      editorPosition.current = {
+        workspaceTop: workspace.current?.scrollTop ?? 0,
+        inputTop: editor.scrollTop,
+        inputLeft: editor.scrollLeft,
+        selectionStart: editor.selectionStart,
+        selectionEnd: editor.selectionEnd,
+        selectionDirection: editor.selectionDirection,
+      };
+    }
+    setMessage("");
+    setBlogMarkdown(currentMarkdown.current);
+    if (workspace.current) workspace.current.scrollTop = 0;
+  }
+
   async function restoreVersion(revision: number, expectedRevision: number) {
     if (!await changeDraft("restore", () => window.devlog.drafts.restore({ id, revision, expectedRevision }))) return false;
     closeHistory();
@@ -401,7 +448,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   }, []);
 
   useEffect(() => {
-    if (!shortcutEnabled || historyOpen) return;
+    if (!shortcutEnabled || historyOpen || blogOpen) return;
     function handleSave(event: KeyboardEvent) {
       if (event.defaultPrevented || (!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey ||
           event.key.toLowerCase() !== "s" || event.isComposing || isComposing.current || event.keyCode === 229) return;
@@ -410,7 +457,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     }
     window.addEventListener("keydown", handleSave, true);
     return () => window.removeEventListener("keydown", handleSave, true);
-  }, [shortcutEnabled, conflict, historyOpen]);
+  }, [shortcutEnabled, conflict, historyOpen, blogOpen]);
 
   function discardChanges() {
     const base = currentStored.current;
@@ -427,8 +474,8 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
 
   return (
     <>
-      <main className="workspace">
-        <section className="document" hidden={historyOpen} aria-labelledby="ai-draft-heading">
+      <main className="workspace" ref={workspace}>
+        <section className="document" hidden={historyOpen || blogOpen} aria-labelledby="ai-draft-heading">
           <header className="document-header note-heading">
             <div>
               <h1 id="ai-draft-heading" ref={heading} tabIndex={-1}>AI 초안</h1>
@@ -436,6 +483,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
             </div>
             {stored && (
               <div className="editor-buttons">
+                <button type="button" className="retry" ref={blogPreviewButton} disabled={composing || instructionComposing || pending !== null} onClick={openBlogPreview}>블로그 미리보기</button>
                 <button type="button" className="retry" ref={historyButton} disabled={pending !== null} onClick={openHistory}>초안 이력</button>
                 <button type="button" className="retry" disabled={composing || instructionComposing || pending !== null} onClick={toggleBlocks}>
                   {blocks ? "Markdown 편집" : "블록 편집"}
@@ -548,9 +596,20 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
           )}
         </section>
         {historyOpen && <DraftVersionHistory id={id} restoring={pending === "restore"} conflict={conflict} onRestore={restoreVersion} />}
+        {blogMarkdown !== null && <BlogDraftPreview markdown={blogMarkdown} overLimit={exceedsMarkdownLimit(blogMarkdown)} />}
       </main>
 
-      {historyOpen ? (
+      {blogOpen ? (
+        <footer className="action-bar draft-action-bar">
+          <div className="actions">
+            <div className="feedback">
+              {dirty && <p className="save-status" role="status">저장되지 않은 초안의 미리보기</p>}
+              {message && <p className="preview-error" role="alert">{message}</p>}
+            </div>
+            <button type="button" className="retry" onClick={() => setBlogMarkdown(null)}>초안 편집</button>
+          </div>
+        </footer>
+      ) : historyOpen ? (
         <footer className="action-bar draft-action-bar">
           <div className="actions draft-list-actions">
             <button type="button" className="retry" disabled={pending === "restore"} onClick={closeHistory}>초안 편집</button>

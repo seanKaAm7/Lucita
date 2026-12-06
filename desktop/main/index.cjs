@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, nativeTheme, session, Menu, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeTheme, systemPreferences, session, Menu, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -65,6 +65,8 @@ app.whenReady().then(() => {
     return engine.request('notes.save', { text, expectedRevision: revision(expectedRevision) });
   });
   register('drafts.preview', value => engine.request('drafts.preview', {revision: revision(value)}));
+  register('theme.systemAppearance', () =>
+    systemPreferences.getUserDefault('AppleInterfaceStyle', 'string') === 'Dark' ? 'dark' : 'light');
   register('theme.get', () => nativeTheme.themeSource);
   register('theme.set', mode => {
     if (!modes.has(mode)) throw new Error('INVALID_PARAMS');
