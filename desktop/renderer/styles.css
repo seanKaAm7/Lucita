@@ -1,5 +1,6 @@
-:root {
-  color-scheme: light dark;
+:root { color-scheme: light dark; }
+
+:root, .theme-sample[data-editorial="true"] {
   --canvas: light-dark(#f7f6f2, #202123);
   --chrome: light-dark(#efede7, #18191b);
   --paper: light-dark(#ffffff, #282a2d);
@@ -217,6 +218,8 @@ select:disabled {
 
 .document[hidden] { display: none; }
 
+.editable-document { inline-size: min(100%, var(--editor-width, var(--reading-width))); }
+
 .document-header h1 {
   margin: 0;
   font-size: 2.125rem;
@@ -406,6 +409,23 @@ select:disabled {
   border-color: var(--control-line);
   font-size: 0.9375rem;
 }
+
+.editable-document.document > textarea {
+  font-family: var(--editor-font, inherit);
+  font-size: var(--editor-size, 1rem);
+  line-height: var(--editor-line-height, 1.7);
+}
+
+.editable-document.document > .draft-input {
+  font-family: var(--editor-font, ui-monospace, SFMono-Regular, Menlo, "Apple SD Gothic Neo", monospace);
+  font-size: var(--editor-size, 0.9375rem);
+}
+
+:root[data-ui-density="compact"] .app :is(button, select) {
+  min-block-size: 32px;
+}
+
+:root[data-ui-density="compact"] .library-note { padding-block: 5px; }
 
 .retry, .primary {
   border-radius: var(--radius);

@@ -50,6 +50,10 @@ contextBridge.exposeInMainWorld('devlog', {
   saveNote: (text, expectedRevision) => ipcRenderer.invoke('notes.save', text, expectedRevision),
   preview: revision => ipcRenderer.invoke('drafts.preview', revision),
   getSystemAppearance: () => ipcRenderer.invoke('theme.systemAppearance'),
+  appearance: {
+    get: () => ipcRenderer.invoke('appearance.get'),
+    save: params => ipcRenderer.invoke('appearance.save', params),
+  },
   getTheme: () => ipcRenderer.invoke('theme.get'),
   setTheme: mode => ipcRenderer.invoke('theme.set', mode),
 });

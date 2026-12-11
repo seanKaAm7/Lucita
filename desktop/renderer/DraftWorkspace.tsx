@@ -475,7 +475,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   return (
     <>
       <main className="workspace" ref={workspace}>
-        <section className="document" hidden={historyOpen || blogOpen} aria-labelledby="ai-draft-heading">
+        <section className="document editable-document" hidden={historyOpen || blogOpen} aria-labelledby="ai-draft-heading">
           <header className="document-header note-heading">
             <div>
               <h1 id="ai-draft-heading" ref={heading} tabIndex={-1}>AI 초안</h1>

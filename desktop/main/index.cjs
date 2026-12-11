@@ -39,9 +39,12 @@ function revision(value) {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error('INVALID_PARAMS');
   return value;
 }
-app.whenReady().then(() => {
+function initialize() {
   const profile = app.getPath('userData');
   fs.mkdirSync(profile, {recursive:true});
+  const appearanceStore = require('./appearance-store.cjs').createAppearanceStore(profile);
+  register('appearance.get', () => appearanceStore.get());
+  register('appearance.save', params => appearanceStore.save(params));
   const themeFile = path.join(profile, 'appearance.json');
   try {
     const mode = JSON.parse(fs.readFileSync(themeFile, 'utf8')).mode;
@@ -83,6 +86,17 @@ app.whenReady().then(() => {
   ]));
   openEditor();
   app.on('activate', () => { if (!window) openEditor(); });
-});
+}
+
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore();
+    window?.show();
+    window?.focus();
+  });
+  app.whenReady().then(initialize);
+} else {
+  app.quit();
+}
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => { stopAI?.(); engine?.stop(); });

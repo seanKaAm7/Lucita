@@ -10,8 +10,8 @@
     "start": "npm run build && electron .",
     "package": "npm run build && npm run engine:build && electron-builder --mac dir --arm64",
     "engine:build": "PYINSTALLER_CONFIG_DIR=.devlog-local/pyinstaller ./.venv-build/bin/pyinstaller --noconfirm --clean --onefile --name devlog-engine --distpath build/engine --workpath build/pyinstaller --specpath build/spec engine/main.py",
-    "test": "node --test tests/main.test.cjs && python3 -m unittest discover -s scripts -p 'test_*.py'",
-    "e2e": "node tests/e2e/smoke.cjs && node tests/e2e/writing.cjs && node tests/e2e/ai.cjs && node tests/e2e/attachments.cjs"
+    "test": "node --test tests/main.test.cjs tests/appearance.test.cjs && python3 -m unittest discover -s scripts -p 'test_*.py'",
+    "e2e": "node tests/e2e/smoke.cjs && node tests/e2e/writing.cjs && node tests/e2e/ai.cjs && node tests/e2e/attachments.cjs && node tests/e2e/appearance.cjs"
   },
   "devDependencies": {
     "@types/react": "19.3.0",
@@ -34,6 +34,7 @@
     },
     "files": [
       "desktop/main/**",
+      "desktop/shared/*.mjs",
       "desktop/preload/**",
       "desktop/renderer-dist/**",
       "contracts/schemas/writing.json"

@@ -97,3 +97,11 @@ Impeccable 검사와 실제 라이트·다크 화면에서 변경 문단 강조�
 패키지 E2E 네 시나리오, Node 테스트 5개, 로그 테스트 2개, Astro 하위 경로 3페이지 빌드가 통과했다. Impeccable 검사와 실제 화면에서 앱과 본문의 외관 조합을 확인했다. npm 감사 결과는 변경 전후 모두 19건(중간 12, 높음 6, 심각 1)이다.
 
 [라이트 본문](docs/design-review/ai/fixture-blog-preview-light.png) · [좁은 다크 본문](docs/design-review/ai/fixture-blog-preview-narrow-dark.png)
+
+## T00h~T04h · 사용자 테마
+
+macOS arm64 패키지에서 합성 메모와 초안으로 사용자 테마를 만들고 복제했다. 라이트·다크 팔레트와 편집 설정을 적용한 뒤 앱을 다시 열어 선택이 유지되는지 확인했다. 대비가 부족한 색상의 저장 거절, 초기화 후 취소, 사용자 테마 삭제 후 Editorial 복원, 초안과 사용량 보존을 검증했다.
+
+패키지 E2E 5종, 엔진 테스트 66개, Node 테스트 10개, 로그 테스트 2개가 통과했다. Impeccable 정적 검사 결과와 실제 패키지의 라이트 및 좁은 다크 화면을 대조했다. AI 생성 회귀에는 합성 제공자를 사용했다.
+
+[라이트 테마 설정](docs/design-review/appearance/fixture-appearance-light.png) · [좁은 다크 테마 설정](docs/design-review/appearance/fixture-appearance-narrow-dark.png)

@@ -37,3 +37,7 @@ SQLite v5는 초안의 순서 있는 블록과 수정 제안을 저장한다. �
 ## T00g · 블로그 스타일 미리보기
 
 렌더러는 편집 버퍼를 메모리에서 Markdown 요소로 변환한다. Astro와 앱은 blog-template/src/styles/article-prose.css를 각각 정적 빌드에 포함한다. 미리보기의 읽기 외관은 앱의 nativeTheme 설정과 별도로 적용하며, 시스템 모드는 macOS 환경설정에서 밝기만 읽는다. 초안·이력 저장소와 AI 엔진을 호출할 필요가 없다.
+
+## T00h · 사용자 지정 앱 테마
+
+메인 프로세스는 앱 프로필의 themes.json에 사용자 테마 목록과 활성 ID를 기록한다. appearance.get은 저장 상태와 revision을 반환하고 appearance.save는 기대 revision을 검사한 뒤 전체 변경을 한 번에 적용한다. 앱의 기존 밝기 모드는 별도로 보존한다. 렌더러와 메인 프로세스는 팔레트·편집 수치와 대비 검증 코드를 공유한다. 기본 Editorial과 공개 블로그 본문 팔레트는 독립적이다.

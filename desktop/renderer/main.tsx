@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type SetStateAction } from "react";
 import { createRoot } from "react-dom/client";
 import { AISettings } from "./AISettings";
+import { useAppearanceProfile } from "./appearance-theme";
 import { AttachmentsPanel, MAX_GENERATION_ATTACHMENT_BYTES, useAttachments } from "./AttachmentsPanel";
 import { aiErrorMessage, type AISettings as Settings } from "./ai-bridge";
 import { isConflict, type DraftPreview, type LibraryNote, type NoteSummary, type SavedNote, type ThemeMode } from "./bridge";
 import { BEFORE_NOTE_CHANGE, DraftWorkspace } from "./DraftWorkspace";
 import { NoteLibrary } from "./NoteLibrary";
+import { ThemeSettings } from "./ThemeSettings";
 import { useNote } from "./useNote";
 import { useTheme } from "./useTheme";
 import { VersionHistory } from "./VersionHistory";
@@ -36,6 +38,9 @@ interface NoteEditorHandle {
 
 function App() {
   const appearance = useTheme();
+  const profile = useAppearanceProfile(appearance.theme);
+  const [themeSettingsOpen, setThemeSettingsOpen] = useState(false);
+  const [themeNotice, setThemeNotice] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [settingsError, setSettingsError] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -50,6 +55,9 @@ function App() {
   const focusNextNote = useRef(false);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const settingsRequest = useRef(0);
+  const themeSettingsButton = useRef<HTMLButtonElement>(null);
+  const restoreThemeFocus = useRef(false);
+  const editorHidden = settingsOpen || themeSettingsOpen;
 
   const refresh = useCallback(async () => {
     const request = ++libraryRequest.current;
@@ -78,6 +86,17 @@ function App() {
   }, []);
 
   useEffect(() => { void refreshSettings(); }, [refreshSettings]);
+
+  useLayoutEffect(() => {
+    if (themeSettingsOpen || !restoreThemeFocus.current) return;
+    restoreThemeFocus.current = false;
+    themeSettingsButton.current?.focus();
+  }, [themeSettingsOpen]);
+
+  function closeThemeSettings() {
+    restoreThemeFocus.current = true;
+    setThemeSettingsOpen(false);
+  }
 
   function updateSettings(next: SetStateAction<Settings | null>) {
     settingsRequest.current += 1;
@@ -148,13 +167,27 @@ function App() {
           <button
             type="button"
             className="retry ai-settings-button"
+            ref={themeSettingsButton}
+            aria-expanded={themeSettingsOpen}
+            disabled={editorHidden}
+            onClick={() => {
+              setThemeNotice(false);
+              setThemeSettingsOpen(true);
+              if (!profile.state && profile.failed) void profile.reload();
+            }}
+          >
+            테마 설정
+          </button>
+          <button
+            type="button"
+            className="retry ai-settings-button"
             ref={settingsButton}
             aria-expanded={settingsOpen}
             onClick={() => {
               setSettingsOpen(true);
               void refreshSettings();
             }}
-            disabled={settingsOpen}
+            disabled={editorHidden}
           >
             AI 설정
           </button>
@@ -164,8 +197,12 @@ function App() {
       {appearance.failed && (
         <p className="appearance-error" role="alert">외관 설정을 읽거나 저장하지 못했어요. 다시 선택해 주세요.</p>
       )}
+      {profile.state?.recovered && (
+        <p className="appearance-error" role="alert">손상된 테마 설정을 Editorial 기본값으로 복구했어요.</p>
+      )}
+      {themeNotice && <p className="theme-applied" role="status">테마를 적용했어요.</p>}
 
-      <div className="app-body" hidden={settingsOpen}>
+      <div className="app-body" hidden={editorHidden}>
         <NoteLibrary
           notes={notes}
           selectedId={noteId}
@@ -183,7 +220,7 @@ function App() {
             focusOnLoad={focusNextNote.current}
             onStored={refresh}
             aiSettings={settings}
-            settingsOpen={settingsOpen}
+            settingsOpen={editorHidden}
           />
         ) : (
           <main className="workspace">
@@ -201,6 +238,21 @@ function App() {
             setSettingsOpen(false);
             requestAnimationFrame(() => settingsButton.current?.focus());
           }}
+        />
+      )}
+      {themeSettingsOpen && (
+        <ThemeSettings
+          key={profile.state?.revision ?? "loading"}
+          initial={profile.state}
+          initialPalette={profile.palette}
+          unavailable={profile.failed}
+          onReload={() => void profile.reload()}
+          onApply={(value) => {
+            profile.setState(value);
+            setThemeNotice(true);
+            closeThemeSettings();
+          }}
+          onClose={closeThemeSettings}
         />
       )}
     </div>
@@ -398,7 +450,7 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
     <div className="editor-shell">
       <main className="workspace" hidden={draftPage !== null}>
         <section
-          className="document"
+          className="document editable-document"
           hidden={viewing}
           aria-labelledby="note-heading"
           onDragOver={(event) => {

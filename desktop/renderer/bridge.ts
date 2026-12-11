@@ -1,5 +1,6 @@
 import type { AIBridge, AISelection } from "./ai-bridge";
 import type { MarkdownBlock } from "./markdown-blocks";
+import type { AppearanceSave, AppearanceState } from "../shared/appearance.mjs";
 
 export type ThemeMode = "system" | "light" | "dark";
 
@@ -108,6 +109,10 @@ interface AttachmentBridge {
 }
 
 interface DevLogBridge {
+  appearance: {
+    get(): Promise<AppearanceState>;
+    save(params: AppearanceSave): Promise<AppearanceState>;
+  };
   ai: AIBridge;
   drafts: DraftBridge;
   attachments: AttachmentBridge;
