@@ -105,3 +105,11 @@ macOS arm64 패키지에서 합성 메모와 초안으로 사용자 테마를 �
 패키지 E2E 5종, 엔진 테스트 66개, Node 테스트 10개, 로그 테스트 2개가 통과했다. Impeccable 정적 검사 결과와 실제 패키지의 라이트 및 좁은 다크 화면을 대조했다. AI 생성 회귀에는 합성 제공자를 사용했다.
 
 [라이트 테마 설정](docs/design-review/appearance/fixture-appearance-light.png) · [좁은 다크 테마 설정](docs/design-review/appearance/fixture-appearance-narrow-dark.png)
+
+## T00i~T04i · 개인 문체 프로필
+
+원본 macOS arm64 앱에서 한글 규칙과 예시 두 개를 입력한 뒤 저장·취소·예시 제거·재실행·이전 버전 복원·초기화를 확인했다. Impeccable 검사와 라이트·좁은 다크 화면 검수에서 접근성 이름 중복을 수정하고 패키지 E2E 5종을 다시 실행해 모두 통과했다.
+
+복제 패키지의 합성 OpenAI·Gemini 제공자가 서로 다른 버전의 규칙과 예시를 전달받는 것을 확인했다. 기존 초안의 블록 수정에는 생성 당시 규칙이 유지됐다. v6과 v7 패키지 엔진으로 같은 임시 DB를 차례로 열어 메모·프리셋·작성 스냅샷·초안·편집 이력·사용량을 대조했다. 엔진 테스트 70개(임시 macOS Keychain 포함), Node 테스트 10개, 로그 테스트 2개 및 Astro 3페이지 빌드가 통과했다.
+
+[라이트 화면](docs/design-review/style/fixture-style-light.png) · [좁은 다크 화면](docs/design-review/style/fixture-style-narrow-dark.png)

@@ -7,6 +7,7 @@ import { aiErrorMessage, type AISettings as Settings } from "./ai-bridge";
 import { isConflict, type DraftPreview, type LibraryNote, type NoteSummary, type SavedNote, type ThemeMode } from "./bridge";
 import { BEFORE_NOTE_CHANGE, DraftWorkspace } from "./DraftWorkspace";
 import { NoteLibrary } from "./NoteLibrary";
+import { StyleSettings } from "./StyleSettings";
 import { ThemeSettings } from "./ThemeSettings";
 import { useNote } from "./useNote";
 import { useTheme } from "./useTheme";
@@ -44,6 +45,7 @@ function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [settingsError, setSettingsError] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [styleSettingsOpen, setStyleSettingsOpen] = useState(false);
   const [notes, setNotes] = useState<NoteSummary[] | null>(null);
   const [noteId, setNoteId] = useState<string | null>(null);
   const [libraryFailed, setLibraryFailed] = useState(false);
@@ -57,7 +59,9 @@ function App() {
   const settingsRequest = useRef(0);
   const themeSettingsButton = useRef<HTMLButtonElement>(null);
   const restoreThemeFocus = useRef(false);
-  const editorHidden = settingsOpen || themeSettingsOpen;
+  const styleSettingsButton = useRef<HTMLButtonElement>(null);
+  const restoreStyleFocus = useRef(false);
+  const editorHidden = settingsOpen || themeSettingsOpen || styleSettingsOpen;
 
   const refresh = useCallback(async () => {
     const request = ++libraryRequest.current;
@@ -97,6 +101,12 @@ function App() {
     restoreThemeFocus.current = true;
     setThemeSettingsOpen(false);
   }
+
+  useLayoutEffect(() => {
+    if (styleSettingsOpen || !restoreStyleFocus.current) return;
+    restoreStyleFocus.current = false;
+    styleSettingsButton.current?.focus();
+  }, [styleSettingsOpen]);
 
   function updateSettings(next: SetStateAction<Settings | null>) {
     settingsRequest.current += 1;
@@ -164,6 +174,16 @@ function App() {
             <option value="light">라이트</option>
             <option value="dark">다크</option>
           </select>
+          <button
+            type="button"
+            className="retry ai-settings-button"
+            ref={styleSettingsButton}
+            aria-expanded={styleSettingsOpen}
+            disabled={editorHidden}
+            onClick={() => setStyleSettingsOpen(true)}
+          >
+            문체 설정
+          </button>
           <button
             type="button"
             className="retry ai-settings-button"
@@ -254,6 +274,12 @@ function App() {
           }}
           onClose={closeThemeSettings}
         />
+      )}
+      {styleSettingsOpen && (
+        <StyleSettings onClose={() => {
+          restoreStyleFocus.current = true;
+          setStyleSettingsOpen(false);
+        }} />
       )}
     </div>
   );
@@ -442,8 +468,8 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
     if (attachmentLimitExceeded) generationDescription = "전송할 텍스트·코드 첨부의 합계를 8 MiB 이하로 줄여 주세요.";
     else if (!attachmentsReady) generationDescription = "첨부 목록을 확인한 뒤 초안을 만들 수 있어요.";
     else if (attachments.sendableCount) {
-      generationDescription = `저장한 메모와 작성 조건, 본문·참고로 지정한 텍스트·코드 ${attachments.sendableCount}개를 ${target.label} · ${selection.model}에 전송합니다.`;
-    } else generationDescription = `저장한 메모와 작성 조건을 ${target.label} · ${selection.model}에 전송합니다.`;
+      generationDescription = `저장한 메모와 작성 조건, 개인 문체 규칙과 예시, 본문·참고로 지정한 텍스트·코드 ${attachments.sendableCount}개를 ${target.label} · ${selection.model}에 전송합니다.`;
+    } else generationDescription = `저장한 메모와 작성 조건, 개인 문체 규칙과 예시를 ${target.label} · ${selection.model}에 전송합니다.`;
   }
 
   return (

@@ -86,6 +86,17 @@ test('단계 0 DB 마이그레이션과 Electron 허용 채널을 함께 검증�
   assert.throws(() => handlers.get('drafts.save')({id:'missing',expectedRevision:0,markdown:'초안'}), /INVALID_PARAMS/);
   await assert.rejects(handlers.get('drafts.get')({id:'missing'}), /NOT_FOUND/);
   assert.throws(() => handlers.get('library.save')({...key,text:'잘못된 요청',expectedRevision:true}),/INVALID_PARAMS/);
+  const getStyle = handlers.get('style.get');
+  const saveStyle = handlers.get('style.save');
+  const initialStyle = {version:0,rules:'',examples:[]};
+  assert.deepEqual(await getStyle({}), initialStyle);
+  assert.throws(() => getStyle({version:null}), /INVALID_PARAMS/);
+  const style = {expectedVersion:0,rules:'먼저 질문을 적는다.',examples:['왜 이렇게 동작할까?']};
+  assert.throws(() => saveStyle({...style,examples:Array(6).fill('예시')}), /INVALID_PARAMS/);
+  assert.throws(() => saveStyle({...style,examples:['가'.repeat(2001)]}), /INVALID_PARAMS/);
+  assert.deepEqual(await saveStyle(style), {version:1,rules:style.rules,examples:style.examples});
+  assert.deepEqual(await getStyle({version:0}), initialStyle);
+  assert.deepEqual(await handlers.get('style.versions')({}), [1,0]);
   const fresh = await handlers.get('library.create')({});
   assert.notEqual(fresh.id,fixture.noteId);
   assert.deepEqual(await engine.request('notes.get'),fixture.legacyInput);

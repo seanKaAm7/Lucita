@@ -16,7 +16,7 @@ import library
 import main
 import markdown_blocks
 import writing
-from test_main import ENGINE, request
+from test_main import ENGINE, insert_legacy_snapshot, request
 
 
 MARKDOWN = "# 합성 제목\r\n\r\n첫 선택 문단  \r\n\r\n남겨 둘 문단\r\n\r\n~~~py\r\nprint('예시')\r\n~~~\r\n\r\n> 원문 인용\r\n"
@@ -70,10 +70,10 @@ class BlockRewriteTests(unittest.TestCase):
             ai_service.initialize(self.db)
             drafts.initialize(self.db)
             attachments.initialize(self.db)
-            snapshot = writing.snapshot_request(self.db, "legacy", 0, 0)
+            snapshot_id = insert_legacy_snapshot(self.db, 0)
             draft_id = str(uuid4())
             self.db.execute("INSERT INTO drafts VALUES (?, 'legacy', ?, 'openai', 'sample', ?, 7, 1, 1)",
-                            (draft_id, snapshot["snapshotId"], MARKDOWN))
+                            (draft_id, snapshot_id, MARKDOWN))
             self.db.execute("PRAGMA user_version = 4")
         migrated = self.reopen(draft_id)
         self.assertEqual(migrated["markdown"], MARKDOWN)

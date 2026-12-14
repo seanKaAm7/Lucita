@@ -15,7 +15,7 @@ import drafts
 import library
 import main
 import writing
-from test_main import ENGINE, request
+from test_main import ENGINE, insert_legacy_snapshot, request
 
 
 GENERATED_MARKDOWN = "# 합성 초안\n\n합성 본문입니다.\n"
@@ -66,7 +66,7 @@ class DraftTests(unittest.TestCase):
             writing.init_request(self.db, "legacy")
             ai_service.initialize(self.db)
             self.db.execute("UPDATE working_note SET text='기존 합성 원문', revision=1 WHERE id=1")
-            snapshot_id = writing.snapshot_request(self.db, "legacy", 1, 0)["snapshotId"]
+            snapshot_id = insert_legacy_snapshot(self.db, 1)
             self.db.execute("INSERT INTO ai_selection VALUES (1, 'gemini', 'sample')")
             self.db.execute("INSERT INTO ai_usage VALUES (1, 'gemini', 'sample', 3, 4, 7, ?, 123)", (snapshot_id,))
             self.db.execute("PRAGMA user_version = 2")

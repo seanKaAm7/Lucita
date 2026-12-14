@@ -18,7 +18,7 @@ import drafts
 import library
 import main
 import writing
-from test_main import ENGINE, request
+from test_main import ENGINE, insert_legacy_snapshot, request
 
 
 TARGET = {"provider": "openai", "model": "sample"}
@@ -78,9 +78,9 @@ class DraftHistoryTests(unittest.TestCase):
             ai_service.initialize(self.db)
             drafts.initialize(self.db)
             attachments.initialize(self.db)
-            snapshot = writing.snapshot_request(self.db, "legacy", 0, 0)
+            snapshot_id = insert_legacy_snapshot(self.db, 0)
             self.db.execute("INSERT INTO drafts VALUES (?, 'legacy', ?, 'openai', 'sample', ?, 7, 10, 25)",
-                            (draft_id, snapshot["snapshotId"], MARKDOWN))
+                            (draft_id, snapshot_id, MARKDOWN))
             drafts.initialize_blocks(self.db)
             self.db.execute("UPDATE draft_blocks SET locked = 1 WHERE draft_id = ? AND position = 1", (draft_id,))
             self.db.execute("PRAGMA user_version = 5")
@@ -108,7 +108,7 @@ class DraftHistoryTests(unittest.TestCase):
         self.assertEqual(version, {**summary, "id": draft_id, "markdown": MARKDOWN, "blocks": before["blocks"]})
         self.assertEqual(earlier["code"], "NOT_FOUND")
         self.assertEqual(current, before)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (6,))
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (main.SCHEMA_VERSION,))
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
     def test_edit_history_and_restore_preserve_data_and_pending_proposal_status(self):

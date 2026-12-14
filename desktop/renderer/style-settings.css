@@ -1,0 +1,117 @@
+.style-settings {
+  --style-width: 880px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.document.style-document {
+  inline-size: min(100%, var(--style-width));
+  min-block-size: auto;
+}
+
+.style-document h1 { inline-size: fit-content; }
+
+.style-settings .actions { max-inline-size: var(--style-width); }
+
+.style-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  column-gap: 32px;
+  row-gap: 24px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.style-rules, .style-examples, .style-history, .style-example {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+}
+
+.style-rules { grid-row: span 2; }
+
+.style-history {
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+}
+
+.style-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-block-size: 36px;
+}
+
+.style-section-header > label, .style-section-header h2 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.style-settings .retry { font-size: 0.8125rem; }
+
+.style-example + .style-example {
+  margin-block-start: 6px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--line);
+}
+
+.style-example label { color: var(--secondary-ink); font-size: 0.875rem; }
+
+.style-document :is(.style-rules, .style-example) textarea {
+  min-block-size: 0;
+  padding: 12px;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.style-document .style-rules textarea { min-block-size: 16em; }
+.style-document textarea[aria-invalid="true"] { border-color: var(--error); }
+
+.style-history select {
+  flex: 1 1 130px;
+  min-inline-size: 0;
+}
+
+.style-history-preview {
+  min-inline-size: 0;
+  color: var(--secondary-ink);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.style-history-preview summary {
+  display: list-item;
+  width: fit-content;
+  padding: 6px 0;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.style-history-preview p,
+.style-history-preview ol {
+  max-block-size: 11em;
+  margin-block: 8px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  scrollbar-color: var(--control-line) var(--canvas);
+}
+
+@media (max-width: 740px) {
+  .style-fields { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .style-rules { grid-row: auto; }
+  .style-document .style-rules textarea { min-block-size: 10em; }
+}
+
+@media (max-width: 400px) {
+  .style-settings .primary { inline-size: auto; }
+}

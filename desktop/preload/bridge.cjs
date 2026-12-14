@@ -1,6 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('devlog', {
+  style: {
+    get: (params = {}) => ipcRenderer.invoke('style.get', params),
+    versions: () => ipcRenderer.invoke('style.versions', {}),
+    save: params => ipcRenderer.invoke('style.save', params),
+  },
   attachments: {
     preview: params => ipcRenderer.invoke('attachments.preview', params),
     pick: params => ipcRenderer.invoke('attachments.pick', params),

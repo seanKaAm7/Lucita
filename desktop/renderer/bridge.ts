@@ -108,12 +108,23 @@ interface AttachmentBridge {
   remove(params: { id: string; expectedRevision: number }): Promise<{ ok: true }>;
 }
 
+export interface StyleProfile {
+  version: number;
+  rules: string;
+  examples: string[];
+}
+
 interface DevLogBridge {
   appearance: {
     get(): Promise<AppearanceState>;
     save(params: AppearanceSave): Promise<AppearanceState>;
   };
   ai: AIBridge;
+  style: {
+    get(params: { version?: number }): Promise<StyleProfile>;
+    versions(): Promise<number[]>;
+    save(params: { expectedVersion: number; rules: string; examples: string[] }): Promise<StyleProfile>;
+  };
   drafts: DraftBridge;
   attachments: AttachmentBridge;
   getNote(): Promise<SavedNote>;

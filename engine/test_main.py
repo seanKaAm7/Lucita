@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from threading import Barrier
+from uuid import uuid4
 
 
 ENGINE = Path(__file__).with_name("main.py")
@@ -16,6 +17,15 @@ HEALTH_FIXTURE = ENGINE.parent.parent / "contracts" / "fixtures" / "health.json"
 
 def request(request_id, method, **params):
     return {"id": request_id, "method": method, "params": params}
+
+
+def insert_legacy_snapshot(database, note_revision, request_revision=0):
+    snapshot_id = uuid4().hex
+    database.execute("""
+        INSERT INTO writing_request_snapshots (snapshot_id, note_id, note_revision, request_revision)
+        VALUES (?, 'legacy', ?, ?)
+    """, (snapshot_id, note_revision, request_revision))
+    return snapshot_id
 
 
 class EngineTests(unittest.TestCase):

@@ -10,11 +10,12 @@ import attachments
 import draft_history
 import drafts
 import library
+import style_profiles
 import writing
 from errors import RequestError
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 LEGACY_METHODS = {
     "notes.get": "library.get",
     "notes.save": "library.save",
@@ -23,32 +24,41 @@ LEGACY_METHODS = {
 
 
 def initialize_database(database):
-    database.execute("PRAGMA foreign_keys = ON")
-    with database:
-        database.execute("BEGIN IMMEDIATE")
-        version, = database.execute("PRAGMA user_version").fetchone()
-        if not 0 <= version <= SCHEMA_VERSION:
-            raise sqlite3.DatabaseError("unsupported schema version")
-        if version == 0:
-            library.initialize(database)
-            writing.initialize(database)
-            writing.init_request(database, library.LEGACY_ID)
-        if version < 2:
-            ai_service.initialize(database)
-        if version < 3:
-            drafts.initialize(database)
-        if version < 4:
-            attachments.initialize(database)
-        if version < 5:
-            drafts.initialize_blocks(database)
-        if version < 6:
-            draft_history.initialize(database)
-            database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        try:
-            attachments.recover_files(database)
-        except OSError:
-            # 첨부 저장소 장애 중에도 메모를 열고 다음 시작 시 정리를 재시도한다.
-            pass
+    # 초안과 사용량의 참조를 유지하면서 스냅샷 테이블을 재구성한다.
+    database.execute("PRAGMA foreign_keys = OFF")
+    try:
+        with database:
+            database.execute("BEGIN IMMEDIATE")
+            version, = database.execute("PRAGMA user_version").fetchone()
+            if not 0 <= version <= SCHEMA_VERSION:
+                raise sqlite3.DatabaseError("unsupported schema version")
+            if version == 0:
+                library.initialize(database)
+                writing.initialize(database)
+                writing.init_request(database, library.LEGACY_ID)
+            if version < 2:
+                ai_service.initialize(database)
+            if version < 3:
+                drafts.initialize(database)
+            if version < 4:
+                attachments.initialize(database)
+            if version < 5:
+                drafts.initialize_blocks(database)
+            if version < 6:
+                draft_history.initialize(database)
+            if version < 7:
+                style_profiles.initialize(database)
+                writing.initialize_style_snapshots(database)
+                if database.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                    raise sqlite3.IntegrityError("invalid foreign key after migration")
+                database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            try:
+                attachments.recover_files(database)
+            except OSError:
+                # 첨부 저장소 장애 중에도 메모를 열고 다음 시작 시 정리를 재시도한다.
+                pass
+    finally:
+        database.execute("PRAGMA foreign_keys = ON")
 
 
 def invoke(database, method, params):
@@ -70,6 +80,8 @@ def invoke(database, method, params):
         return drafts.invoke(database, method, params)
     if method.startswith("attachments."):
         return attachments.invoke(database, method, params)
+    if method.startswith("style."):
+        return style_profiles.invoke(database, method, params)
     if method.startswith("library."):
         return library.invoke(database, method, params, writing.init_request, writing.snapshot_current_request)
     if method.startswith(("presets.", "requests.")):

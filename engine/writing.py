@@ -73,6 +73,27 @@ def initialize(database):
     """)
 
 
+def initialize_style_snapshots(database):
+    database.execute("""
+        CREATE TABLE writing_request_snapshots_v7 (
+            snapshot_id TEXT PRIMARY KEY NOT NULL,
+            note_id TEXT NOT NULL,
+            note_revision INTEGER NOT NULL,
+            request_revision INTEGER NOT NULL,
+            style_version INTEGER NOT NULL REFERENCES writing_style_versions (version),
+            UNIQUE (note_id, note_revision, request_revision, style_version),
+            FOREIGN KEY (note_id, note_revision) REFERENCES library_note_versions (note_id, revision),
+            FOREIGN KEY (note_id, request_revision) REFERENCES writing_requests (note_id, revision)
+        )
+    """)
+    database.execute("""
+        INSERT INTO writing_request_snapshots_v7 (snapshot_id, note_id, note_revision, request_revision, style_version)
+        SELECT snapshot_id, note_id, note_revision, request_revision, 0 FROM writing_request_snapshots
+    """)
+    database.execute("DROP TABLE writing_request_snapshots")
+    database.execute("ALTER TABLE writing_request_snapshots_v7 RENAME TO writing_request_snapshots")
+
+
 def init_request(database, note_id):
     default = database.execute(CURRENT_PRESETS + " WHERE p.is_default = 1").fetchone()
     preset_id, preset_version = (default[0], default[3]) if default else (None, None)
@@ -176,13 +197,13 @@ def save_request(database, note_id, expected_revision, must_include, exclude, in
     return get_request(database, note_id, revision)
 
 
-def snapshot_request(database, note_id, note_revision, request_revision):
-    identity = (note_id, note_revision, request_revision)
+def snapshot_request(database, note_id, note_revision, request_revision, *, style_version=0):
+    identity = (note_id, note_revision, request_revision, style_version)
     previous = None
     if max(note_revision, request_revision) <= MAX_SQLITE_INTEGER:
         previous = database.execute("""
             SELECT snapshot_id FROM writing_request_snapshots
-            WHERE note_id = ? AND note_revision = ? AND request_revision = ?
+            WHERE note_id = ? AND note_revision = ? AND request_revision = ? AND style_version = ?
         """, identity).fetchone()
     if previous:
         snapshot_id, = previous
@@ -194,8 +215,8 @@ def snapshot_request(database, note_id, note_revision, request_revision):
             raise RequestError("CONFLICT", "메모 또는 작성 요청의 저장 버전이 바뀌었습니다.")
         snapshot_id = uuid4().hex
         database.execute("""
-            INSERT INTO writing_request_snapshots (snapshot_id, note_id, note_revision, request_revision)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO writing_request_snapshots (snapshot_id, note_id, note_revision, request_revision, style_version)
+            VALUES (?, ?, ?, ?, ?)
         """, (snapshot_id, *identity))
 
     request.pop("revision")

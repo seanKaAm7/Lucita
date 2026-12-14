@@ -20,7 +20,7 @@ import drafts
 import library
 import main
 import writing
-from test_main import ENGINE, request
+from test_main import ENGINE, insert_legacy_snapshot, request
 
 
 def png_chunk(kind, data):
@@ -214,12 +214,12 @@ class AttachmentTests(unittest.TestCase):
             ai_service.initialize(self.db)
             drafts.initialize(self.db)
             self.db.execute("UPDATE working_note SET text='기존 합성 원문', revision=1 WHERE id=1")
-            snapshot = writing.snapshot_request(self.db, "legacy", 1, 0)
+            snapshot_id = insert_legacy_snapshot(self.db, 1)
             draft_id = str(uuid4())
             self.db.execute("""
                 INSERT INTO drafts (id, note_id, snapshot_id, provider, model, markdown, revision, created_at, updated_at)
                 VALUES (?, 'legacy', ?, 'openai', 'sample', '# 기존 내용', 1, 1, 1)
-            """, (draft_id, snapshot["snapshotId"]))
+            """, (draft_id, snapshot_id))
             self.db.execute("PRAGMA user_version = 3")
         note, draft, listed = self.call_engine(
             request("original", "notes.get"), request("saved-draft", "drafts.get", id=draft_id),
@@ -227,7 +227,7 @@ class AttachmentTests(unittest.TestCase):
         )
         self.assertEqual(note, {"text": "기존 합성 원문", "revision": 1})
         self.assertEqual(draft["markdown"], "# 기존 내용")
-        self.assertEqual(draft["snapshotId"], snapshot["snapshotId"])
+        self.assertEqual(draft["snapshotId"], snapshot_id)
         self.assertEqual(listed, [])
         self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (main.SCHEMA_VERSION,))
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])

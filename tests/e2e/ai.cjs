@@ -3,12 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { rules: styleRules, revisedRules, examples: styleExamples } = require('./style-fixture.json');
 
 const root = path.resolve(__dirname, '../..');
 const appBundle = path.join(root, 'release/mac-arm64/DevLog Agent.app');
 const executable = 'Contents/MacOS/DevLog Agent';
 const engine = 'Contents/Resources/engine/devlog-engine';
 const shots = path.join(root, 'docs/design-review/ai');
+const styleShots = path.join(root, 'docs/design-review/style');
 const sourceNoteId = 'legacy';
 const sourceNote = '리스트 복사 실험\n바깥 리스트를 복사한 뒤 중첩 리스트를 바꿔 결과를 비교했다.';
 const originalParagraph = '저장한 초안에 중첩 리스트 비교 내용을 덧붙였다.';
@@ -75,16 +77,18 @@ async function verifyPackagedIPC(directory) {
     const selection = { provider: 'gemini', model: 'fixture-manual-model' };
     assert.deepEqual(await page.evaluate((target) => window.devlog.ai.select(target), selection), selection);
     await assert.rejects(page.evaluate(() => window.devlog.ai.select({ provider: 'gemini', model: '' })), /INVALID_PARAMS/);
+    await verifyStyleSaveAndCancel(app, page);
 
     await app.close();
     app = await launch(appBundle, profile);
     page = await openWindow(app, profile);
     assert.deepEqual(await page.evaluate(async () => (await window.devlog.ai.settings()).selection), selection);
+    await verifyStyleRestoreAndReset(page);
     assert.deepEqual(await page.evaluate(() => window.devlog.ai.usage()), []);
   } finally {
     await app.close();
   }
-  console.log('원본 패키지 AI 설정·선택 저장·사용량·재실행 IPC 검증 통과');
+  console.log('원본 패키지 AI 설정·사용량과 개인 문체 편집·취소·재실행·복원·초기화 검증 통과');
 }
 
 async function openSettings(page, keyboard = false) {
@@ -125,10 +129,91 @@ async function setTheme(page, mode) {
   await page.waitForFunction((value) => getComputedStyle(document.documentElement).colorScheme === value, mode);
 }
 
-async function captureWithoutOverflow(page, filename) {
+async function captureWithoutOverflow(page, filename, directory = shots) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     `${filename}에서 문서가 창 너비를 넘습니다.`);
-  await page.screenshot({ path: path.join(shots, filename) });
+  await page.screenshot({ path: path.join(directory, filename) });
+}
+
+const styleField = (page) => page.getByRole('textbox', { name: '문체 규칙', exact: true });
+const exampleField = (page, number) => page.getByRole('textbox', { name: `문체 예시 ${number}`, exact: true });
+const styleState = (page) => page.evaluate(() => window.devlog.style.get({}));
+
+async function openStyle(page) {
+  await button(page, '문체 설정').press('Enter');
+  await page.waitForFunction(() => document.activeElement?.textContent === '개인 문체');
+  await styleField(page).waitFor();
+}
+
+async function closeStyle(page, name) {
+  await page.getByRole('button', { name, exact: true, disabled: false }).press('Enter');
+  await page.waitForFunction(() => document.activeElement?.textContent === '문체 설정');
+}
+
+async function enterStyle(page) {
+  const rules = styleField(page);
+  await rules.fill('');
+  await rules.focus();
+  await page.keyboard.insertText(styleRules);
+  assert.equal(await rules.inputValue(), styleRules);
+  for (const [index, example] of styleExamples.entries()) {
+    await button(page, '예시 추가').press('Enter');
+    await exampleField(page, index + 1).fill(example);
+  }
+}
+
+async function verifyStyleSaveAndCancel(app, page) {
+  await fs.mkdir(styleShots, { recursive: true });
+  await setTheme(page, 'light');
+  await openStyle(page);
+  assert.deepEqual(await styleState(page), { version: 0, rules: '', examples: [] });
+  await button(page, '기본 제안 불러오기').press('Enter');
+  assert.match(await styleField(page).inputValue(), /전문 용어/);
+  await enterStyle(page);
+  await page.getByRole('heading', { name: '개인 문체', exact: true }).scrollIntoViewIfNeeded();
+  await captureWithoutOverflow(page, 'fixture-style-light.png', styleShots);
+  await closeStyle(page, '문체 저장');
+  const first = { version: 1, rules: styleRules, examples: styleExamples };
+  assert.deepEqual(await styleState(page), first);
+
+  await setTheme(page, 'dark');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(560, 700));
+  await page.waitForFunction(() => innerWidth <= 560);
+  await openStyle(page);
+  await captureWithoutOverflow(page, 'fixture-style-narrow-dark.png', styleShots);
+  await styleField(page).fill('취소할 합성 문체 규칙');
+  await button(page, '예시 2 삭제').press('Enter');
+  await closeStyle(page, '취소');
+  assert.deepEqual(await styleState(page), first);
+
+  await openStyle(page);
+  await button(page, '예시 2 삭제').press('Enter');
+  await closeStyle(page, '문체 저장');
+  assert.deepEqual(await styleState(page), { ...first, version: 2, examples: styleExamples.slice(0, 1) });
+}
+
+async function verifyStyleRestoreAndReset(page) {
+  await openStyle(page);
+  assert.equal(await styleField(page).inputValue(), styleRules);
+  assert.equal(await exampleField(page, 1).inputValue(), styleExamples[0]);
+  assert.equal(await exampleField(page, 2).count(), 0);
+  const second = { version: 2, rules: styleRules, examples: styleExamples.slice(0, 1) };
+  const history = page.getByRole('combobox', { name: '문체 이력', exact: true });
+  await history.selectOption('1');
+  await page.getByRole('button', { name: '이 버전 불러오기', exact: true, disabled: false }).press('Enter');
+  assert.equal(await exampleField(page, 2).inputValue(), styleExamples[1]);
+  assert.deepEqual(await styleState(page), second);
+  await closeStyle(page, '문체 저장');
+  assert.deepEqual(await styleState(page), { version: 3, rules: styleRules, examples: styleExamples });
+
+  await openStyle(page);
+  await button(page, '초기화').press('Enter');
+  assert.equal(await styleField(page).inputValue(), '');
+  assert.equal(await exampleField(page, 1).count(), 0);
+  await closeStyle(page, '문체 저장');
+  assert.deepEqual(await styleState(page), { version: 4, rules: '', examples: [] });
+  assert.deepEqual(await page.evaluate(() => window.devlog.style.versions({})), [4, 3, 2, 1, 0]);
+  assert.deepEqual(await page.evaluate(() => window.devlog.style.get({ version: 2 })), second);
 }
 
 function listDrafts(page, noteId = sourceNoteId) {
@@ -169,8 +254,8 @@ async function listProviderDraft(page, provider, model) {
 
 async function generate(page, label, model, withAttachments = false) {
   const disclosure = withAttachments
-    ? '저장한 메모와 작성 조건, 본문·참고로 지정한 텍스트·코드 2개를'
-    : '저장한 메모와 작성 조건을';
+    ? '저장한 메모와 작성 조건, 개인 문체 규칙과 예시, 본문·참고로 지정한 텍스트·코드 2개를'
+    : '저장한 메모와 작성 조건, 개인 문체 규칙과 예시를';
   await text(page, `${disclosure} ${label} · ${model}에 전송합니다.`).waitFor();
   await button(page, 'AI 초안 만들기').click();
   await page.getByRole('heading', { name: 'AI 초안', exact: true }).waitFor();
@@ -581,8 +666,29 @@ async function verifyOfflineUI(directory) {
     await page.getByLabel('제외할 내용').fill('측정하지 않은 시간');
     await button(page, '작성 요청 저장').click();
     await text(page, '작성 요청을 저장했습니다.').waitFor();
+    await openStyle(page);
+    await enterStyle(page);
+    await closeStyle(page, '문체 저장');
+    assert.deepEqual(await styleState(page), { version: 1, rules: styleRules, examples: styleExamples });
     await generate(page, 'OpenAI', 'fixture-text');
     const openai = await listProviderDraft(page, 'openai', 'fixture-text');
+    const draftBuffer = draftEditor(page);
+    const unsavedDraft = openai.markdown + '\n\n문체 설정을 여는 동안 보존할 합성 문단입니다.';
+    await draftBuffer.fill(unsavedDraft);
+    await draftBuffer.evaluate((field) => field.setSelectionRange(field.value.length - 4, field.value.length));
+    const usageBeforeStyleEdit = await page.evaluate(() => window.devlog.ai.usage());
+    await openStyle(page);
+    await styleField(page).fill(revisedRules);
+    await button(page, '예시 2 삭제').press('Enter');
+    await closeStyle(page, '문체 저장');
+    assert.deepEqual(await styleState(page), { version: 2, rules: revisedRules, examples: styleExamples.slice(0, 1) });
+    assert.deepEqual(await page.evaluate(() => window.devlog.ai.usage()), usageBeforeStyleEdit);
+    assert.deepEqual(await readDraft(page, openai.id), openai);
+    await assertOriginalNote(page);
+    assert.equal(await draftBuffer.inputValue(), unsavedDraft);
+    assert.deepEqual(await draftBuffer.evaluate((field) => [field.selectionStart, field.selectionEnd]),
+      [unsavedDraft.length - 4, unsavedDraft.length]);
+    await draftBuffer.fill(openai.markdown);
     await button(page, '메모 편집').click();
     assert.equal(await editor.inputValue(), sourceNote);
 
@@ -597,7 +703,7 @@ async function verifyOfflineUI(directory) {
     await generate(page, 'Gemini', 'fixture-gemini', true);
     const gemini = await listProviderDraft(page, 'gemini', 'fixture-gemini');
     assert.notEqual(openai.id, gemini.id);
-    assert.equal(openai.snapshotId, gemini.snapshotId);
+    assert.notEqual(openai.snapshotId, gemini.snapshotId);
     assert.equal((await listDrafts(page)).length, 2);
     await page.screenshot({ path: path.join(shots, 'fixture-draft-dark.png') });
     await assertOriginalNote(page);
@@ -666,7 +772,7 @@ async function verifyOfflineUI(directory) {
   } finally {
     await app.close();
   }
-  console.log('복제 패키지 합성 생성·수정·이력 복원·블로그 미리보기·원본 및 사용량 보존·외관 검증 통과');
+  console.log('복제 패키지 양 제공자 합성 생성의 문체 규칙·예시, 수정, 이력 복원, 미리보기, 원본·사용량 보존 검증 통과');
 }
 
 async function assertOriginalNote(page) {

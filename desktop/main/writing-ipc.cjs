@@ -13,6 +13,8 @@ function accepts(rule, value) {
       const length = Array.from(value).length;
       return length >= (rule.minLength ?? 0) && length <= rule.maxLength;
     }
+    case 'array': return Array.isArray(value) && value.length <= rule.maxItems &&
+      Array.from(value).every(item => accepts(rule.items, item));
     case 'object': return value !== null && typeof value === 'object' && !Array.isArray(value) &&
       Object.keys(value).length === rule.required.length &&
       rule.required.every(key => Object.hasOwn(value, key) && accepts(rule.properties[key], value[key]));
