@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { rules: styleRules, revisedRules, examples: styleExamples } = require('./style-fixture.json');
+const generationFixture = require('./generation-fixture.json');
 
 const root = path.resolve(__dirname, '../..');
 const appBundle = path.join(root, 'release/mac-arm64/DevLog Agent.app');
@@ -11,6 +12,7 @@ const executable = 'Contents/MacOS/DevLog Agent';
 const engine = 'Contents/Resources/engine/devlog-engine';
 const shots = path.join(root, 'docs/design-review/ai');
 const styleShots = path.join(root, 'docs/design-review/style');
+const generationShots = path.join(root, 'docs/design-review/generation');
 const sourceNoteId = 'legacy';
 const sourceNote = '리스트 복사 실험\n바깥 리스트를 복사한 뒤 중첩 리스트를 바꿔 결과를 비교했다.';
 const originalParagraph = '저장한 초안에 중첩 리스트 비교 내용을 덧붙였다.';
@@ -246,10 +248,70 @@ async function listProviderDraft(page, provider, model) {
   assert.ok(Number.isInteger(full.createdAt));
   assert.equal(full.updatedAt, full.createdAt);
   assert.ok(full.snapshotId);
-  assert.match(full.markdown, /합성 초안입니다/);
+  assert.equal(full.markdown, generationFixture.markdown);
   assert.equal(full.blocks.map(({ text }) => text).join(''), full.markdown);
   assert.deepEqual(full.proposals, []);
+  const expected = generationFixture[provider];
+  const { claims, ...metadata } = full.generation;
+  assert.deepEqual(metadata, { articleType: expected.articleType, title: expected.title, tags: expected.tags });
+  assert.equal(claims.length, 2);
+  assert.ok(claims.every(({ id }) => typeof id === 'string' && id.length > 0));
+  assert.equal(new Set(claims.map(({ id }) => id)).size, claims.length);
+  assert.deepEqual(claims.map(({ id, ...claim }) => claim), [
+    { ...expected.claims[0], status: 'matched' },
+    { ...expected.claims[1], source: null, quote: null, status: 'unverified' },
+  ]);
   return full;
+}
+
+async function verifyGenerationUI(app, page, draft, { mode, width, height }) {
+  const editor = draftEditor(page);
+  const before = await editor.evaluate((field) => ({
+    markdown: field.value, selection: [field.selectionStart, field.selectionEnd],
+  }));
+  const usage = await page.evaluate(() => window.devlog.ai.usage());
+  const versions = await listDraftVersions(page, draft.id);
+  const previousSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize());
+  const previousMode = await page.getByLabel('외관', { exact: true }).inputValue();
+  const details = page.locator('details.draft-generation');
+  const summary = details.locator('summary');
+  const heading = details.getByRole('heading', { name: '주장과 근거', exact: true });
+  assert.equal(await summary.innerText(), '생성 정보');
+  assert.equal(await heading.isVisible(), false);
+
+  await setTheme(page, mode);
+  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [width, height]);
+  await page.waitForFunction((w) => w === 560 ? innerWidth <= w : innerWidth > 560, width);
+  await summary.press('Enter');
+  await heading.waitFor();
+  await text(details, draft.generation.title).waitFor();
+  await text(details, draft.generation.articleType).waitFor();
+  await text(details, draft.generation.tags.join(', ')).waitFor();
+  const claims = details.locator('[data-claim-id]');
+  assert.equal(await claims.count(), draft.generation.claims.length);
+  for (const [index, claim] of draft.generation.claims.entries()) {
+    await text(claims.nth(index), claim.text).waitFor();
+    await text(claims.nth(index), claim.status === 'matched' ? '인용 일치' : '근거 확인 필요').waitFor();
+    if (claim.quote) await text(claims.nth(index), claim.quote).waitFor();
+  }
+  const current = draft.generation.claims[0];
+  await text(claims.first(), current.source === 'note' ? '원본 메모'
+    : `생성에 사용한 첨부 ${current.source.split(':')[1]}`).waitFor();
+  if (draft.provider === 'gemini') {
+    assert.equal(await text(details, generationFixture.gemini.claims[1].quote).count(), 0);
+  }
+  await summary.scrollIntoViewIfNeeded();
+  await captureWithoutOverflow(page, `fixture-generation-${draft.provider}-${mode}.png`, generationShots);
+  await summary.press('Enter');
+  await heading.waitFor({ state: 'hidden' });
+  assert.deepEqual(await editor.evaluate((field) => ({
+    markdown: field.value, selection: [field.selectionStart, field.selectionEnd],
+  })), before);
+  assert.deepEqual(await readDraft(page, draft.id), draft);
+  assert.deepEqual(await listDraftVersions(page, draft.id), versions);
+  assert.deepEqual(await page.evaluate(() => window.devlog.ai.usage()), usage);
+  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), previousSize);
+  if (mode !== previousMode) await setTheme(page, previousMode);
 }
 
 async function generate(page, label, model, withAttachments = false) {
@@ -640,6 +702,7 @@ async function verifyOfflineUI(directory) {
   await fs.copyFile(path.join(__dirname, 'ai-engine-fixture.py'), fixtureEngine);
   await fs.chmod(fixtureEngine, 0o700);
   await fs.mkdir(shots, { recursive: true });
+  await fs.mkdir(generationShots, { recursive: true });
 
   let app = await launch(bundle, profile, true);
   try {
@@ -676,6 +739,7 @@ async function verifyOfflineUI(directory) {
     const unsavedDraft = openai.markdown + '\n\n문체 설정을 여는 동안 보존할 합성 문단입니다.';
     await draftBuffer.fill(unsavedDraft);
     await draftBuffer.evaluate((field) => field.setSelectionRange(field.value.length - 4, field.value.length));
+    await verifyGenerationUI(app, page, openai, { mode: 'light', width: 1080, height: 800 });
     const usageBeforeStyleEdit = await page.evaluate(() => window.devlog.ai.usage());
     await openStyle(page);
     await styleField(page).fill(revisedRules);
@@ -705,6 +769,7 @@ async function verifyOfflineUI(directory) {
     assert.notEqual(openai.id, gemini.id);
     assert.notEqual(openai.snapshotId, gemini.snapshotId);
     assert.equal((await listDrafts(page)).length, 2);
+    await verifyGenerationUI(app, page, gemini, { mode: 'dark', width: 560, height: 700 });
     await page.screenshot({ path: path.join(shots, 'fixture-draft-dark.png') });
     await assertOriginalNote(page);
     const storedDraft = await editStoredDraft(page, openai, gemini);
@@ -772,7 +837,7 @@ async function verifyOfflineUI(directory) {
   } finally {
     await app.close();
   }
-  console.log('복제 패키지 양 제공자 합성 생성의 문체 규칙·예시, 수정, 이력 복원, 미리보기, 원본·사용량 보존 검증 통과');
+  console.log('복제 패키지 양 제공자 합성 응답의 구조화된 글·인용 근거, 문체, 수정·이력 복원, 원본·사용량 보존 검증 통과');
 }
 
 async function assertOriginalNote(page) {

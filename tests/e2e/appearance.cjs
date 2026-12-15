@@ -62,6 +62,7 @@ async function openDraft(page) {
   await page.getByRole('list', { name: '저장된 초안 목록' }).getByRole('button', { name: /appearance-fixture/ }).click();
   await draftEditor(page).waitFor();
   assert.equal(await draftEditor(page).inputValue(), markdown);
+  assert.equal(await text(page, '생성 정보').count(), 0);
 }
 
 async function openThemeSettings(page) {
@@ -78,6 +79,7 @@ async function setMode(page, mode) {
 }
 
 async function verifyDraftAndUsage(page, seeded) {
+  assert.equal(seeded.draft.generation, null);
   assert.deepEqual(await page.evaluate((id) => window.devlog.drafts.get({ id }), seeded.draft.id), seeded.draft);
   assert.deepEqual(await page.evaluate(() => window.devlog.readNote({ noteId: 'legacy' })), seeded.note);
   assert.deepEqual(await page.evaluate(() => window.devlog.ai.usage()), seeded.usage);

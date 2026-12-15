@@ -11,6 +11,7 @@ import main
 import writing
 import library
 from errors import RequestError
+from test_main import article_response
 
 
 class ProviderWorkflow(unittest.TestCase):
@@ -28,7 +29,7 @@ class ProviderWorkflow(unittest.TestCase):
             self.db.execute("UPDATE working_note SET text='학습 기록', revision=1 WHERE id=1")
             self.db.execute("PRAGMA user_version=1")
         main.initialize_database(self.db)
-        self.adapters = {p: Mock(label=p) for p in ("openai", "gemini", "future")}
+        self.adapters = {p: Mock(spec=["label", "list_models", "generate"], label=p) for p in ("openai", "gemini", "future")}
         self.enterContext(patch.dict(ai_service.ai_providers.PROVIDERS, self.adapters, clear=True))
         self.vault = self.enterContext(patch.object(ai_service, "keychain"))
         self.vault.has_key.return_value = True
@@ -50,7 +51,7 @@ class ProviderWorkflow(unittest.TestCase):
             adapter.list_models.return_value = ["sample"]
             self.assertEqual(self.call("test",provider=provider), {"models":["sample"]})
             self.call("select", provider=provider, model="sample")
-            adapter.generate.return_value = dict(markdown="모의 초안", model="sample", inputTokens=counts[0],
+            adapter.generate.return_value = dict(markdown=article_response("모의 초안"), model="sample", inputTokens=counts[0],
                                                  outputTokens=counts[1], totalTokens=counts[2])
             self.assertEqual(self.generate(provider)["markdown"], "모의 초안")
             secret, model, instructions, text = adapter.generate.call_args.args
@@ -74,14 +75,39 @@ class ProviderWorkflow(unittest.TestCase):
         self.adapters["gemini"].generate.side_effect = RequestError("AI_AUTH","인증 실패")
         with self.assertRaisesRegex(RequestError, "인증 실패"):
             self.generate("gemini")
+        self.adapters["gemini"].generate.assert_called_once()
         self.adapters["openai"].generate.assert_not_called()
         self.assertEqual(self.call("usage"), [])
+
+    def test_native_schema_compatibility_fallback_resends_to_same_model_once(self):
+        adapter = self.adapters["openai"]
+        adapter.generate_article = Mock(side_effect=RequestError("AI_SCHEMA_UNSUPPORTED", "스키마 미지원"))
+        adapter.generate.return_value = {
+            "markdown": article_response("예시 본문"), "model": "sample",
+            "inputTokens": 1, "outputTokens": 2, "totalTokens": 3,
+        }
+        self.call("select", provider="openai", model="sample")
+        self.assertEqual(self.generate("openai")["markdown"], "예시 본문")
+        self.assertEqual(adapter.generate_article.call_args_list, [adapter.generate.call_args])
+        self.assertEqual(self.call("usage")[0]["requests"], 1)
+        self.adapters["gemini"].generate.assert_not_called()
+
+    def test_native_generation_uses_structured_route_and_skips_plain_text_route(self):
+        adapter = self.adapters["gemini"]
+        adapter.generate_article = Mock(return_value={
+            "markdown": article_response("설명", tags=["합성 태그"]), "model": "sample",
+            "inputTokens": 1, "outputTokens": 2, "totalTokens": 3,
+        })
+        self.call("select", provider="gemini", model="sample")
+        self.assertEqual(self.generate("gemini")["generation"]["tags"], ["합성 태그"])
+        adapter.generate_article.assert_called_once()
+        adapter.generate.assert_not_called()
 
     def test_generation_freezes_style_and_removal_applies_to_next_generation(self):
         rules = "질문으로 시작하고 짧은 문장을 쓴다."
         examples = ["왜 복사본을 만들까? 원본을 보존하기 위해서다."]
         main.invoke(self.db, "style.save", {"expectedVersion": 0, "rules": rules, "examples": examples})
-        result = {"markdown": "# 합성 초안\n\n합성 문단\n", "model": "sample", "inputTokens": 3,
+        result = {"markdown": article_response("# 합성 초안\n\n합성 문단\n"), "model": "sample", "inputTokens": 3,
                   "outputTokens": 4, "totalTokens": 7}
 
         def generate_during_edit(_key, _model, instructions, text):

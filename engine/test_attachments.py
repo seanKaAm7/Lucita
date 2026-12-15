@@ -20,7 +20,7 @@ import drafts
 import library
 import main
 import writing
-from test_main import ENGINE, insert_legacy_snapshot, request
+from test_main import ENGINE, article_response, insert_legacy_snapshot, request
 
 
 def png_chunk(kind, data):
@@ -83,9 +83,10 @@ class AttachmentTests(unittest.TestCase):
 
     def adapter(self):
         self.call("ai.select", provider="openai", model="sample")
-        adapter = Mock()
+        adapter = Mock(spec=["generate"])
         adapter.generate.return_value = {
-            "model": "sample", "markdown": "# 합성 결과", "inputTokens": 2, "outputTokens": 3, "totalTokens": 5,
+            "model": "sample", "markdown": article_response("# 합성 결과"),
+            "inputTokens": 2, "outputTokens": 3, "totalTokens": 5,
         }
         self.enterContext(patch.dict(ai_service.ai_providers.PROVIDERS, {"openai": adapter}))
         self.enterContext(patch.object(ai_service.keychain, "get_key", return_value="synthetic-key"))
@@ -243,7 +244,10 @@ class AttachmentTests(unittest.TestCase):
         self.update(excluded["id"], 1, "excluded")
         self.update(image["id"], 1, "body")
         adapter = self.adapter()
-        result = adapter.generate.return_value
+        result = {**adapter.generate.return_value, "markdown": article_response("# 합성 결과", claims=[
+            {"text": "합성 참고 자료", "kind": "technical_fact", "source": "attachment:2", "quote": "reference source"},
+            {"text": "제외 자료", "kind": "user_fact", "source": "attachment:3", "quote": "DO NOT TRANSMIT"},
+        ])}
 
         def receive(key, model, instructions, user_text):
             self.assertEqual((key, model), ("synthetic-key", "sample"))
@@ -264,6 +268,11 @@ class AttachmentTests(unittest.TestCase):
 
         adapter.generate.side_effect = receive
         generated = self.generate()
+        first_claim, second_claim = generated["generation"]["claims"]
+        self.assertEqual((first_claim["status"], first_claim["source"], first_claim["quote"]),
+                         ("matched", "attachment:2", "reference source"))
+        self.assertEqual((second_claim["status"], second_claim["source"], second_claim["quote"]),
+                         ("unverified", None, None))
         records = self.db.execute("""SELECT attachment_id, revision, content_hash, purpose, placement_hint
             FROM draft_attachment_inputs WHERE draft_id = ?""", (generated["draftId"],)).fetchall()
         self.assertCountEqual(records, [

@@ -15,7 +15,7 @@ import drafts
 import library
 import main
 import writing
-from test_main import ENGINE, insert_legacy_snapshot, request
+from test_main import ENGINE, article_response, insert_legacy_snapshot, request
 
 
 GENERATED_MARKDOWN = "# 합성 초안\n\n합성 본문입니다.\n"
@@ -50,9 +50,10 @@ class DraftTests(unittest.TestCase):
         main.initialize_database(self.db)
         self.call("notes.save", text="합성 원문", expectedRevision=0)
         self.call("ai.select", provider="openai", model="sample")
-        adapter = Mock(label="모의 제공자")
+        adapter = Mock(spec=["label", "generate"], label="모의 제공자")
         adapter.generate.return_value = {
-            "model": "sample", "markdown": GENERATED_MARKDOWN, "inputTokens": 3, "outputTokens": 4, "totalTokens": 7,
+            "model": "sample", "markdown": article_response(GENERATED_MARKDOWN),
+            "inputTokens": 3, "outputTokens": 4, "totalTokens": 7,
         }
         self.enterContext(patch.dict(ai_service.ai_providers.PROVIDERS, {"openai": adapter}))
         self.enterContext(patch.object(ai_service.keychain, "get_key", return_value="synthetic-test-key"))
@@ -93,6 +94,7 @@ class DraftTests(unittest.TestCase):
             second = self.call("ai.generate", **GENERATION_PARAMS)
             self.assertEqual(first, {
                 "provider": "openai", "model": "sample", "markdown": GENERATED_MARKDOWN,
+                "generation": {"articleType": "TIL", "title": "합성 제목", "tags": [], "claims": []},
                 "draftId": first["draftId"], "noteId": "legacy", "revision": 1,
             })
             self.assertNotEqual(first["draftId"], second["draftId"])
@@ -164,6 +166,7 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(self.call("ai.generate", **GENERATION_PARAMS)["code"], "INTERNAL_ERROR")
         self.assertEqual(self.call("ai.usage"), [])
         self.assertEqual(self.call("drafts.list", noteId="legacy"), [])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM draft_generation").fetchone(), (0,))
 
         with self.db:
             self.db.execute("DROP TRIGGER reject_usage")
@@ -171,13 +174,47 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(self.call("drafts.get", id=generated["draftId"])["markdown"], GENERATED_MARKDOWN)
         self.assertEqual(self.call("ai.usage")[0]["requests"], 1)
 
-    def test_invalid_generated_markdown_never_records_a_draft_or_usage(self):
+    def test_invalid_article_retries_once_and_records_observed_usage(self):
         adapter = self.initialize_for_generation()
-        for bad in ("𐐀" * 200_001, "\ud800", "\n ", None):
-            adapter.generate.return_value["markdown"] = bad
-            self.assertEqual(self.call("ai.generate", **GENERATION_PARAMS)["code"], "AI_INVALID_RESPONSE")
-        self.assertEqual(self.call("ai.usage"), [])
+        adapter.generate.return_value["markdown"] = article_response("𐐀" * 200_001)
+        self.assertEqual(self.call("ai.generate", **GENERATION_PARAMS)["code"], "AI_INVALID_RESPONSE")
+        self.assertEqual(adapter.generate.call_count, 2)
+        self.assertIn("직전 응답의 형식", adapter.generate.call_args.args[2])
+        usage = self.call("ai.usage")[0]
+        self.assertEqual((usage["requests"], usage["totalTokens"]), (2, 14))
         self.assertEqual(self.call("drafts.list", noteId="legacy"), [])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM draft_generation").fetchone(), (0,))
+
+    def test_retry_with_valid_article_saves_one_draft_and_counts_both_responses(self):
+        adapter = self.initialize_for_generation()
+        valid = adapter.generate.return_value
+        adapter.generate.side_effect = [{**valid, "markdown": "불완전한 응답", "outputTokens": None}, valid]
+        generated = self.call("ai.generate", **GENERATION_PARAMS)
+        self.assertEqual(self.call("drafts.get", id=generated["draftId"])["generation"], generated["generation"])
+        self.assertEqual(len(self.call("drafts.list", noteId="legacy")), 1)
+        usage = self.call("ai.usage")[0]
+        self.assertEqual((usage["requests"], usage["outputTokens"], usage["missingUsage"]), (2, 4, 1))
+
+    def test_migrate_v7_preserves_drafts_with_no_generation_metadata(self):
+        self.initialize_for_generation()
+        generated = self.call("ai.generate", **GENERATION_PARAMS)
+        draft_id = generated["draftId"]
+        prior = self.call("drafts.save", id=draft_id, expectedRevision=1, markdown="기존 합성 편집 내용")
+        history = self.call("drafts.versions", id=draft_id)
+        usage = self.call("ai.usage")
+        with self.db:
+            self.db.execute("DROP TABLE draft_generation")
+            self.db.execute("PRAGMA user_version = 7")
+
+        reopened, restored_history, restored_usage = self.call_engine(
+            request("draft", "drafts.get", id=draft_id), request("versions", "drafts.versions", id=draft_id),
+            request("usage", "ai.usage"),
+        )
+        self.assertEqual(reopened, {**prior, "generation": None})
+        self.assertEqual(restored_history, history)
+        self.assertEqual(restored_usage, usage)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (8,))
+        self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
 
 if __name__ == "__main__":

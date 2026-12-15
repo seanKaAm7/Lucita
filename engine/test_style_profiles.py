@@ -81,7 +81,7 @@ class StyleProfileTests(unittest.TestCase):
             draft_id = drafts.create(self.db, "legacy", snapshot_id, "openai", "sample", "# 합성 초안\n")
             self.db.execute("INSERT INTO ai_usage VALUES (1, 'openai', 'sample', 1, 2, 3, ?, 100)", (snapshot_id,))
             self.db.execute("PRAGMA user_version = 6")
-        prior = drafts.get_draft(self.db, draft_id)
+        prior = self.db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone()
         prior_history = draft_history.list_versions(self.db, draft_id)
         prior_usage = ai_service.usage(self.db)
         migrate = writing.initialize_style_snapshots
@@ -99,7 +99,8 @@ class StyleProfileTests(unittest.TestCase):
 
         main.initialize_database(self.db)
         self.assertEqual(self.call("get"), DEFAULT)
-        self.assertEqual(drafts.get_draft(self.db, draft_id), prior)
+        self.assertEqual(self.db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone(), prior)
+        self.assertIsNone(drafts.get_draft(self.db, draft_id)["generation"])
         self.assertEqual(draft_history.list_versions(self.db, draft_id), prior_history)
         self.assertEqual(ai_service.usage(self.db), prior_usage)
         self.assertEqual(library.get_note(self.db, "legacy")["text"], "기존 합성 원문")

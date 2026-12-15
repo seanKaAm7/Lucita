@@ -1,4 +1,4 @@
-import type { DraftProposal } from "./bridge";
+import type { DraftGeneration, DraftProposal } from "./bridge";
 
 export type AIProviderId = string;
 
@@ -28,6 +28,7 @@ export interface AIUsage extends AISelection {
 
 export interface AIDraft extends AISelection {
   markdown: string;
+  generation: DraftGeneration;
   draftId: string;
   noteId: string;
   revision: number;
@@ -55,6 +56,7 @@ const failureMessages: Record<string, string> = {
   AI_BUSY: "다른 AI 요청을 처리 중이에요. 완료된 뒤 다시 시도해 주세요.",
   AI_NETWORK: "제공자에 연결하지 못했어요. 네트워크 연결을 확인해 주세요.",
   AI_PROVIDER_ERROR: "제공자가 요청을 처리하지 못했어요. 선택한 모델을 확인해 주세요.",
+  AI_SCHEMA_UNSUPPORTED: "선택한 모델이 요청한 글 형식을 지원하지 않아요. 다른 모델을 선택해 주세요.",
   AI_INVALID_RESPONSE: "제공자의 응답을 읽지 못했어요. 다시 시도해 주세요.",
   AI_BLOCKED: "제공자가 요청을 차단했어요. 메모와 작성 조건을 검토해 주세요.",
   AI_INCOMPLETE: "완성된 초안을 받지 못했어요. 작성 조건이나 선택한 모델을 확인해 주세요.",

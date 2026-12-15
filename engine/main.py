@@ -15,7 +15,7 @@ import writing
 from errors import RequestError
 
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 LEGACY_METHODS = {
     "notes.get": "library.get",
     "notes.save": "library.save",
@@ -51,6 +51,8 @@ def initialize_database(database):
                 writing.initialize_style_snapshots(database)
                 if database.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise sqlite3.IntegrityError("invalid foreign key after migration")
+            if version < 8:
+                drafts.initialize_generation(database)
                 database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             try:
                 attachments.recover_files(database)

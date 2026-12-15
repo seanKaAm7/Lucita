@@ -29,7 +29,9 @@ function registerAI(register, createEngine) {
       workers.add(worker);
       if (generatesText) generationPending = true;
       try {
-        return await worker.request('ai.' + name, params, 120000);
+        // 글 생성은 형식 오류에 한해 제공자 제한 시간(90초)을 한 번 더 사용한다.
+        const timeout = name === 'generate' ? 200000 : 120000;
+        return await worker.request('ai.' + name, params, timeout);
       } finally {
         if (generatesText) generationPending = false;
         workers.delete(worker);

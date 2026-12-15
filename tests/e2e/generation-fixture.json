@@ -1,0 +1,41 @@
+{
+  "markdown": "# 리스트 복사 실험\n\n합성 초안입니다. 얕은 복사에서는 중첩 리스트를 공유합니다.",
+  "openai": {
+    "articleType": "TIL",
+    "title": "중첩 리스트를 복사한 날",
+    "tags": ["Python", "얕은 복사"],
+    "claims": [
+      {
+        "text": "바깥 리스트를 복사해 안쪽 리스트의 변경을 비교했다.",
+        "kind": "user_fact",
+        "source": "note",
+        "quote": "바깥 리스트를 복사한 뒤 중첩 리스트를 바꿔 결과를 비교했다."
+      },
+      {
+        "text": "얕은 복사는 중첩 리스트를 공유할 수 있다.",
+        "kind": "technical_fact",
+        "source": null,
+        "quote": null
+      }
+    ]
+  },
+  "gemini": {
+    "articleType": "코드 분석",
+    "title": "복사 예시와 참고 코드",
+    "tags": ["리스트", "참고 코드"],
+    "claims": [
+      {
+        "text": "첨부 코드의 예시는 정수 두 개로 이루어진 리스트를 사용한다.",
+        "kind": "illustrative_example",
+        "source": "attachment:2",
+        "quote": "sample = [1, 2]"
+      },
+      {
+        "text": "합성 메모에 복사 시간을 기록했다.",
+        "kind": "user_fact",
+        "source": "note",
+        "quote": "리스트를 만드는 데 3초가 걸렸다."
+      }
+    ]
+  }
+}

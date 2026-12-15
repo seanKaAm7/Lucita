@@ -52,12 +52,13 @@ class FixtureKeychain:
 
 
 class FixtureProvider:
-    def __init__(self, label, models_by_key, tokens, style_rules, style_examples, *, expect_attachments=False):
+    def __init__(self, label, models_by_key, tokens, style_rules, style_examples, generation, markdown, *, expect_attachments=False):
         self.label = label
         self.models_by_fingerprint = {fingerprint(key): models for key, models in models_by_key.items()}
         self.tokens = tokens
         self.style_rules = style_rules
         self.style_examples = style_examples
+        self.generation = {**generation, "markdown": markdown}
         self.expect_attachments = expect_attachments
 
     def list_models(self, key):
@@ -66,25 +67,31 @@ class FixtureProvider:
         except KeyError:
             raise RequestError("AI_AUTH", "합성 키 인증에 실패했습니다.") from None
 
-    def generate(self, key, model, instructions, text):
-        settings = json.loads(next((line for line in instructions.splitlines() if line.startswith("{")), "{}"))
-        conditions = settings.get("request", settings)
+    def check_conditions(self, key, model, conditions):
         if (model not in self.list_models(key) or conditions.get("mustInclude") != "얕은 복사"
                 or conditions.get("exclude") != "측정하지 않은 시간"):
             raise RequestError("INVALID_PARAMS", "합성 모델과 작성 조건을 확인하세요.")
 
-        if "blockType" in settings:
-            response = REWRITE_RESPONSES.get(settings.get("instruction"))
-            if (response is None or settings["blockType"] != "paragraph" or text != REWRITE_SOURCE
-                    or conditions.get("styleRules") != self.style_rules or "styleExamples" in conditions
-                    or any(source in instructions for source in (
-                        "바깥 리스트를 복사한 뒤", "# 얕은 복사 기록", "outer = [[1]]", "본문에 사용할 합성 자료",
-                    ))):
-                raise RequestError("INVALID_PARAMS", "선택 블록과 수정안 요청의 합성 입력을 확인하세요.")
-            return self.result(model, response)
+    def generate(self, key, model, instructions, text):
+        settings = request_settings(instructions)
+        conditions = settings.get("request", {})
+        self.check_conditions(key, model, conditions)
+        response = REWRITE_RESPONSES.get(settings.get("instruction"))
+        if (response is None or settings.get("blockType") != "paragraph" or text != REWRITE_SOURCE
+                or conditions.get("styleRules") != self.style_rules or "styleExamples" in conditions
+                or any(source in instructions for source in (
+                    "바깥 리스트를 복사한 뒤", "# 얕은 복사 기록", "outer = [[1]]", "본문에 사용할 합성 자료",
+                ))):
+            raise RequestError("INVALID_PARAMS", "선택 블록과 수정안 요청의 합성 입력을 확인하세요.")
+        return self.result(model, response)
 
+    def generate_article(self, key, model, instructions, text):
+        conditions = request_settings(instructions)
+        self.check_conditions(key, model, conditions)
         if conditions.get("styleRules") != self.style_rules or conditions.get("styleExamples") != self.style_examples:
             raise RequestError("INVALID_PARAMS", "합성 문체의 저장 규칙과 예시가 전달되는지 확인하세요.")
+        if not all(field in instructions for field in ("articleType", "title", "tags", "markdown", "claims")):
+            raise RequestError("INVALID_PARAMS", "구조화된 글 응답 조건을 확인하세요.")
 
         if self.expect_attachments:
             try:
@@ -102,13 +109,17 @@ class FixtureProvider:
             text = payload["note"]
         if "중첩 리스트" not in text:
             raise RequestError("INVALID_PARAMS", "합성 메모를 확인하세요.")
-        return self.result(model, "# 리스트 복사 실험\n\n합성 초안입니다. 얕은 복사에서는 중첩 리스트를 공유합니다.")
+        return self.result(model, json.dumps(self.generation, ensure_ascii=False))
 
     def result(self, model, markdown):
         return {
             "markdown": markdown,
             "model": model, **dict(zip(("inputTokens", "outputTokens", "totalTokens"), self.tokens)),
         }
+
+
+def request_settings(instructions):
+    return json.loads(next((line for line in instructions.splitlines() if line.startswith("{")), "{}"))
 
 
 if __name__ == "__main__":
@@ -125,15 +136,18 @@ if __name__ == "__main__":
     import main
     from errors import RequestError
 
-    style = json.loads((Path(source).parent / "tests/e2e/style-fixture.json").read_text(encoding="utf-8"))
+    fixture_dir = Path(source).parent / "tests/e2e"
+    style = json.loads((fixture_dir / "style-fixture.json").read_text(encoding="utf-8"))
+    generation = json.loads((fixture_dir / "generation-fixture.json").read_text(encoding="utf-8"))
     ai_service.keychain = FixtureKeychain(db_path)
     ai_service.ai_providers.PROVIDERS = {
         "openai": FixtureProvider("OpenAI", {
             "devlog-e2e-openai-first": ["fixture-first"],
             "devlog-e2e-openai-replacement": ["fixture-text", "fixture-text-small"],
-        }, (17, 9, 26), style["rules"], style["examples"]),
+        }, (17, 9, 26), style["rules"], style["examples"], generation["openai"], generation["markdown"]),
         "gemini": FixtureProvider("Gemini", {
             "devlog-e2e-gemini": ["fixture-gemini"],
-        }, (None, 6, None), style["revisedRules"], style["examples"][:1], expect_attachments=True),
+        }, (None, 6, None), style["revisedRules"], style["examples"][:1],
+            generation["gemini"], generation["markdown"], expect_attachments=True),
     }
     sys.exit(main.main())

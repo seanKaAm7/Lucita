@@ -113,3 +113,13 @@ macOS arm64 패키지에서 합성 메모와 초안으로 사용자 테마를 �
 복제 패키지의 합성 OpenAI·Gemini 제공자가 서로 다른 버전의 규칙과 예시를 전달받는 것을 확인했다. 기존 초안의 블록 수정에는 생성 당시 규칙이 유지됐다. v6과 v7 패키지 엔진으로 같은 임시 DB를 차례로 열어 메모·프리셋·작성 스냅샷·초안·편집 이력·사용량을 대조했다. 엔진 테스트 70개(임시 macOS Keychain 포함), Node 테스트 10개, 로그 테스트 2개 및 Astro 3페이지 빌드가 통과했다.
 
 [라이트 화면](docs/design-review/style/fixture-style-light.png) · [좁은 다크 화면](docs/design-review/style/fixture-style-narrow-dark.png)
+
+## T00j~T04j · 글 생성과 인용 확인
+
+이전 arm64 패키지에서 만든 임시 v7 DB를 새 v8 앱 엔진으로 열어 메모·작성 스냅샷·프리셋·문체·초안·이력·사용량을 비교했다. 원본 패키지에서 단계 0 데이터 이전과 생성 정보가 없는 기존 초안도 검증했다.
+
+합성 제공자를 연결한 앱 복제본에서 OpenAI의 원본 메모 인용과 Gemini의 첨부 코드 인용을 확인했다. 메모에 없는 문장을 인용으로 표시하지 않았고 근거 확인이 필요한 주장으로 표시했다. 키보드로 생성 정보를 열고 닫은 뒤 편집 중 본문과 선택 범위, 이력, 사용량을 대조했다. Impeccable 정적 검사와 실제 화면 검수를 마쳤다.
+
+패키지 E2E 5종, 엔진 테스트 78개(임시 macOS Keychain 포함), Node 10개, 기록 도구 2개, Astro 3페이지 빌드가 통과했다. 실제 제공자 요청 형식은 모의 HTTP 응답으로 검사했다. 구조 오류 시 동일 모델의 재시도와 관측된 응답별 토큰을 검증했다.
+
+[메모 인용과 라이트 화면](docs/design-review/generation/fixture-generation-openai-light.png) · [첨부 인용과 좁은 다크 화면](docs/design-review/generation/fixture-generation-gemini-dark.png)

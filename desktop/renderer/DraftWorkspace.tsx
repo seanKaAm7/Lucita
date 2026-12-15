@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { aiErrorMessage, providerLabel, type AIProvider, type AISelection } from "./ai-bridge";
 import { BlogDraftPreview } from "./BlogDraftPreview";
 import { isConflict, type DraftProposal, type DraftSummary, type StoredDraft } from "./bridge";
+import { DraftGenerationDetails } from "./DraftGenerationDetails";
 import { DraftVersionHistory } from "./DraftVersionHistory";
 import { splitMarkdown, type MarkdownBlock } from "./markdown-blocks";
 import { ProposalReview } from "./ProposalReview";
@@ -499,6 +500,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
               {!stored && <button type="button" className="retry" onClick={() => void load()}>다시 불러오기</button>}
             </div>
           )}
+          {stored?.generation && <DraftGenerationDetails generation={stored.generation} />}
           {blocks && (
             <div className="history-controls">
               <label htmlFor="block-selection">편집할 블록</label>

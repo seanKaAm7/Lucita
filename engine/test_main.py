@@ -19,6 +19,11 @@ def request(request_id, method, **params):
     return {"id": request_id, "method": method, "params": params}
 
 
+def article_response(markdown, **fields):
+    return json.dumps({"articleType": "TIL", "title": "합성 제목", "tags": [], "markdown": markdown, "claims": [],
+                       **fields}, ensure_ascii=False)
+
+
 def insert_legacy_snapshot(database, note_revision, request_revision=0):
     snapshot_id = uuid4().hex
     database.execute("""

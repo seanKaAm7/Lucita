@@ -6,6 +6,7 @@ from time import monotonic
 from typing import Protocol
 from urllib.parse import urlencode
 
+from article_schema import ARTICLE_SCHEMA
 from errors import RequestError
 
 
@@ -20,6 +21,7 @@ MAX_MODEL_PAGES = 20
 MAX_SAFE_INTEGER = (1 << 53) - 1
 
 ERROR_MESSAGES = {
+    "AI_SCHEMA_UNSUPPORTED": "선택한 모델이 지정한 구조화 응답 형식을 지원하지 않습니다.",
     "AI_AUTH": "AI 제공자의 API 키와 접근 권한을 확인하세요.",
     "AI_RATE_LIMIT": "AI 제공자의 요청 한도 또는 할당량에 도달했습니다.",
     "AI_TIMEOUT": "AI 제공자가 제한 시간 안에 응답하지 않았습니다.",
@@ -54,13 +56,15 @@ def load_object(raw):
     return data
 
 
-def gemini_key_error(response):
+def provider_error_details(response):
     try:
         error = load_object(response.read(MAX_ERROR_BYTES)).get("error")
     except (ValueError, RecursionError, OSError, HTTPException):
-        return False
-    if not isinstance(error, dict):
-        return False
+        return {}
+    return error if isinstance(error, dict) else {}
+
+
+def gemini_key_error(error):
     details = error.get("details")
     return isinstance(details, list) and any(
         isinstance(detail, dict)
@@ -72,7 +76,21 @@ def gemini_key_error(response):
 
 def status_error(host, response):
     status = response.status
-    if status in (401, 403) or (status == 400 and host == GEMINI_HOST and gemini_key_error(response)):
+    if status == 400:
+        error = provider_error_details(response)
+        if host == GEMINI_HOST and gemini_key_error(error):
+            return failure("AI_AUTH")
+        message = str(error.get("message", "")).lower()
+        parameter = str(error.get("param", "")).lower()
+        mentions_format = any(field in message + " " + parameter for field in (
+            "text.format", "json_schema", "response_format", "responsejsonschema",
+            "responsemimetype", "response schema", "application/json", "json mode",
+        ))
+        unsupported = (error.get("code") in ("unsupported_parameter", "unsupported_value")
+                       or "not supported" in message or "does not support" in message or "unsupported" in message)
+        if mentions_format and unsupported:
+            return failure("AI_SCHEMA_UNSUPPORTED")
+    if status in (401, 403):
         return failure("AI_AUTH")
     if status == 429:
         return failure("AI_RATE_LIMIT")
@@ -212,13 +230,17 @@ class OpenAIAdapter:
             models.add(model_id)
         return sorted(models)
 
-    def generate(self, key, model, instructions, text):
+    def generate_article(self, key, model, instructions, text):
+        return self.generate(key, model, instructions, text, schema=ARTICLE_SCHEMA)
+
+    def generate(self, key, model, instructions, text, *, schema=None):
         if not contains_text(model):
             raise RequestError("INVALID_PARAMS", "OpenAI 모델 이름을 확인하세요.")
         headers = {"Authorization": f"Bearer {api_key_header(key)}"}
-        data = request_json(OPENAI_HOST, "/v1/responses", headers, timeout=GENERATION_TIMEOUT, payload={
-            "model": model, "instructions": instructions, "input": text, "store": False,
-        })
+        payload = {"model": model, "instructions": instructions, "input": text, "store": False}
+        if schema is not None:
+            payload["text"] = {"format": {"type": "json_schema", "name": "article", "strict": True, "schema": schema}}
+        data = request_json(OPENAI_HOST, "/v1/responses", headers, timeout=GENERATION_TIMEOUT, payload=payload)
         return generate_result(model, openai_markdown(data), data.get("usage"), (
             "input_tokens", "output_tokens", "total_tokens",
         ))
@@ -310,12 +332,17 @@ class GeminiAdapter:
             query["pageToken"] = token
         raise failure("AI_INVALID_RESPONSE")
 
-    def generate(self, key, model, instructions, text):
+    def generate_article(self, key, model, instructions, text):
+        return self.generate(key, model, instructions, text, schema=ARTICLE_SCHEMA)
+
+    def generate(self, key, model, instructions, text, *, schema=None):
         name = gemini_model_name(model)
         if name is None:
             raise RequestError("INVALID_PARAMS", "Gemini 모델 이름을 확인하세요.")
         headers = {"x-goog-api-key": api_key_header(key)}
         payload = {"contents": [{"role": "user", "parts": [{"text": text}]}]}
+        if schema is not None:
+            payload["generationConfig"] = {"responseMimeType": "application/json", "responseJsonSchema": schema}
         if instructions:
             payload["systemInstruction"] = {"parts": [{"text": instructions}]}
         data = request_json(GEMINI_HOST, f"/v1beta/models/{name}:generateContent", headers,

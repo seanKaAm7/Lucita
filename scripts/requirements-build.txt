@@ -4,15 +4,28 @@ altgraph==0.17.5
     # via
     #   macholib
     #   pyinstaller
+annotated-types==0.8.0
+    # via pydantic
 macholib==1.16.4
     # via pyinstaller
 packaging==26.4
     # via
     #   pyinstaller
     #   pyinstaller-hooks-contrib
+pydantic==2.14.4
+    # via -r scripts/requirements-build.in
+pydantic-core==2.50.5
+    # via pydantic
 pyinstaller==6.22.3
     # via -r scripts/requirements-build.in
 pyinstaller-hooks-contrib==2026.10
     # via pyinstaller
 setuptools==84.2.1
     # via pyinstaller
+typing-extensions==4.16.0
+    # via
+    #   pydantic
+    #   pydantic-core
+    #   typing-inspection
+typing-inspection==0.4.5
+    # via pydantic

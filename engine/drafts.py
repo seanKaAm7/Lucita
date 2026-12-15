@@ -1,3 +1,4 @@
+import json
 from time import time
 from uuid import uuid4
 
@@ -75,6 +76,15 @@ def initialize_blocks(database):
         write_blocks(database, draft_id, markdown_blocks.reconcile([], markdown))
 
 
+def initialize_generation(database):
+    database.execute("""
+        CREATE TABLE draft_generation (
+            draft_id TEXT PRIMARY KEY NOT NULL REFERENCES drafts(id),
+            metadata_json TEXT NOT NULL
+        )
+    """)
+
+
 def now_seconds():
     return int(time())
 
@@ -101,7 +111,7 @@ def write_blocks(database, draft_id, blocks):
     ))
 
 
-def create(database, note_id, snapshot_id, provider, model, markdown):
+def create(database, note_id, snapshot_id, provider, model, markdown, *, generation=None):
     if not valid_markdown(markdown) or not markdown.strip():
         raise RequestError("AI_INVALID_RESPONSE", "AI 제공자의 초안 길이 또는 형식을 확인할 수 없습니다.")
     draft_id = str(uuid4())
@@ -110,6 +120,9 @@ def create(database, note_id, snapshot_id, provider, model, markdown):
         INSERT INTO drafts (id, note_id, snapshot_id, provider, model, markdown, revision, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (draft_id, note_id, snapshot_id, provider, model, markdown, INITIAL_REVISION, timestamp, timestamp))
+    if generation is not None:
+        database.execute("INSERT INTO draft_generation (draft_id, metadata_json) VALUES (?, ?)",
+                         (draft_id, json.dumps(generation, ensure_ascii=False)))
     write_blocks(database, draft_id, markdown_blocks.reconcile([], markdown))
     draft_history.record(database, draft_id, "generate")
     return draft_id
@@ -125,11 +138,15 @@ def list_drafts(database, note_id):
 
 def get_draft(database, draft_id):
     row = database.execute(f"""
-        SELECT {METADATA_COLUMNS}, markdown, snapshot_id FROM drafts WHERE id = ?
+        SELECT {METADATA_COLUMNS}, markdown, snapshot_id, metadata_json
+        FROM drafts LEFT JOIN draft_generation ON draft_generation.draft_id = drafts.id
+        WHERE id = ?
     """, (draft_id,)).fetchone()
     if row is None:
         raise RequestError("NOT_FOUND", "초안을 찾을 수 없습니다.")
-    draft = dict(zip((*METADATA_KEYS, "markdown", "snapshotId"), row))
+    *fields, generation = row
+    draft = dict(zip((*METADATA_KEYS, "markdown", "snapshotId"), fields))
+    draft["generation"] = json.loads(generation) if generation is not None else None
     draft["blocks"] = draft_history.block_results(database.execute("""
         SELECT id, type, text, locked FROM draft_blocks WHERE draft_id = ? ORDER BY position
     """, (draft_id,)))

@@ -1,0 +1,81 @@
+.draft-generation {
+  min-inline-size: 0;
+  border-block: 1px solid var(--line);
+}
+
+.draft-generation > summary {
+  padding: 9px 8px;
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.draft-generation > summary:hover { background: var(--quiet-hover); }
+.draft-generation > summary:focus-visible { outline-offset: -2px; }
+
+.generation-content {
+  display: grid;
+  gap: 20px;
+  padding: 4px 8px 16px;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.generation-metadata {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.generation-metadata dt { color: var(--secondary-ink); }
+.generation-metadata dd { margin: 0; }
+.generation-title { font-weight: 650; }
+
+.generation-evidence > h2 {
+  margin: 0 0 4px;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.generation-claims {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.generation-claims li {
+  padding-block: 12px;
+  border-block-start: 1px solid var(--line);
+}
+
+.generation-claims li:last-child { padding-block-end: 0; }
+
+.generation-claim-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 0.8125rem;
+}
+
+.generation-claim-labels span,
+.generation-claims figcaption { color: var(--secondary-ink); }
+
+.generation-claims p { margin: 4px 0 0; }
+
+.generation-claims figure {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.generation-claims figcaption { font-size: 0.8125rem; }
+
+.generation-claims blockquote {
+  margin: 3px 0 0;
+  white-space: pre-wrap;
+}

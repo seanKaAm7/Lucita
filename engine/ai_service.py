@@ -4,6 +4,7 @@ import re
 import time
 
 import ai_providers
+import article_output
 import attachments
 import drafts
 import keychain
@@ -62,6 +63,31 @@ def record_usage(db, provider, result, snapshot_id):
           snapshot_id, int(time.time())))
 
 
+def request_article(db, provider, adapter, model, instructions, text, note_text, sources, snapshot_id):
+    key = keychain.get_key(provider)
+    native_output = getattr(adapter, "generate_article", None)
+    generate_output = native_output or adapter.generate
+    for attempt in range(2):
+        try:
+            result = generate_output(key, model, instructions, text)
+        except RequestError as error:
+            if attempt == 0 and native_output is not None and error.code == "AI_SCHEMA_UNSUPPORTED":
+                generate_output = adapter.generate
+                continue
+            raise
+        try:
+            markdown, generation = article_output.parse(result["markdown"], note_text, sources)
+        except RequestError:
+            # 형식이 잘못된 응답에도 제공자가 보고한 요청과 토큰을 기록한다.
+            with db:
+                record_usage(db, provider, result, snapshot_id)
+            if attempt == 1:
+                raise
+            instructions += "\n직전 응답의 형식을 확인할 수 없었다. 필수 필드와 값의 제한을 지켜 JSON 객체 전체를 다시 작성한다."
+        else:
+            return result, markdown, generation
+
+
 def generate(db, provider, adapter, params):
     model, note_id = params["model"], params["noteId"]
     if not library.is_utf8_string(note_id) or not 0 < len(note_id) <= 64:
@@ -98,13 +124,15 @@ def generate(db, provider, adapter, params):
                          "body 첨부는 placementHint를 참고해 본문에 반영하고, reference 첨부는 맥락 확인에만 사용한다.")
         text = json.dumps({"note": text, "attachments": sources}, ensure_ascii=False)
     # HTTP 응답을 기다리는 동안 메모 자동 저장과 다른 DB 쓰기는 계속된다.
-    result = adapter.generate(keychain.get_key(provider), model, instructions, text)
+    result, markdown, generation = request_article(db, provider, adapter, model, instructions + article_output.instructions(),
+                                                   text, note["text"], sources, snapshot["snapshotId"])
     with db:
-        draft_id = drafts.create(db, note_id, snapshot["snapshotId"], provider, result["model"], result["markdown"])
+        draft_id = drafts.create(db, note_id, snapshot["snapshotId"], provider, result["model"], markdown,
+                                 generation=generation)
         attachments.record_generation_inputs(db, draft_id, attachment_records)
         record_usage(db, provider, result, snapshot["snapshotId"])
     return {
-        "provider": provider, "model": result["model"], "markdown": result["markdown"],
+        "provider": provider, "model": result["model"], "markdown": markdown, "generation": generation,
         "draftId": draft_id, "noteId": note_id, "revision": drafts.INITIAL_REVISION,
     }
 

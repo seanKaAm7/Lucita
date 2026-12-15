@@ -80,3 +80,9 @@ attachment 필드는 앞 절의 Attachment 정의를 따른다. 위치 메모는
 ## T00g · 로컬 블로그 미리보기
 
 미리보기 입력은 현재 편집 버퍼의 Markdown이다. 초안 저장, 새 revision, AI 사용량, 공개 배포를 발생시키지 않는다. 읽기 화면은 공개 Astro 본문의 색·서체·코드 스타일을 공유한다. Markdown 링크는 표시용이며 이미지 위치는 대체 텍스트로 나타낸다. 사용자 HTML을 실행하거나 파일·외부 이미지를 읽지 않는다. 앱과 별도로 읽기 외관을 선택한다. 시스템 외관은 Electron main의 theme.systemAppearance에서 읽는다.
+
+## F03 구조화된 글 생성
+
+전체 생성은 글 유형, 제목, 태그, Markdown 본문과 주장 목록을 한 응답으로 받는다. 엔진은 주장별 분류와 출처 식별자를 읽고 생성에 사용한 자료에서 인용문이 실제로 일치하는지 검사한다. `note`는 원본 메모이고 `attachment:1`부터는 해당 요청에 포함한 텍스트·코드 첨부의 순번이다. 인용 일치는 기술적 사실의 외부 검증과 구분한다.
+
+`drafts.get`의 `generation`은 생성 당시의 `articleType`, `title`, `tags`, `claims`를 제공한다. 각 주장은 `id`, `text`, `kind`, `source`, `quote`, `status`를 갖는다. 출처·인용이 일치하면 `matched`, 확인할 수 없으면 `unverified`다. 이후 본문 수정과 복원에서도 생성 당시의 기록을 유지한다. 이전 버전에서 작성한 초안은 `generation: null`로 연다.

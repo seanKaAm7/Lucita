@@ -18,7 +18,7 @@ import drafts
 import library
 import main
 import writing
-from test_main import ENGINE, insert_legacy_snapshot, request
+from test_main import ENGINE, article_response, insert_legacy_snapshot, request
 
 
 TARGET = {"provider": "openai", "model": "sample"}
@@ -51,9 +51,10 @@ class DraftHistoryTests(unittest.TestCase):
         main.initialize_database(self.db)
         self.call("notes.save", text="합성 원문", expectedRevision=0)
         self.call("ai.select", **TARGET)
-        self.adapter = Mock()
+        self.adapter = Mock(spec=["generate"])
         self.adapter.generate.return_value = {
-            "markdown": MARKDOWN, "model": TARGET["model"], "inputTokens": 3, "outputTokens": 4, "totalTokens": 7,
+            "markdown": article_response(MARKDOWN), "model": TARGET["model"],
+            "inputTokens": 3, "outputTokens": 4, "totalTokens": 7,
         }
         self.enterContext(patch.dict(ai_service.ai_providers.PROVIDERS, {"openai": self.adapter}))
         self.enterContext(patch.object(ai_service.keychain, "get_key", return_value="synthetic-key"))
@@ -84,7 +85,10 @@ class DraftHistoryTests(unittest.TestCase):
             drafts.initialize_blocks(self.db)
             self.db.execute("UPDATE draft_blocks SET locked = 1 WHERE draft_id = ? AND position = 1", (draft_id,))
             self.db.execute("PRAGMA user_version = 5")
-        before = drafts.get_draft(self.db, draft_id)
+        before = self.db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone()
+        blocks = draft_history.block_results(self.db.execute("""
+            SELECT id, type, text, locked FROM draft_blocks WHERE draft_id = ? ORDER BY position
+        """, (draft_id,)))
         initialize_history = draft_history.initialize
 
         def fail_after_baseline(database):
@@ -105,9 +109,10 @@ class DraftHistoryTests(unittest.TestCase):
         )
         summary = {"revision": 7, "createdAt": 25, "reason": "baseline", "sourceRevision": None}
         self.assertEqual(summaries, [summary])
-        self.assertEqual(version, {**summary, "id": draft_id, "markdown": MARKDOWN, "blocks": before["blocks"]})
+        self.assertEqual(version, {**summary, "id": draft_id, "markdown": MARKDOWN, "blocks": blocks})
         self.assertEqual(earlier["code"], "NOT_FOUND")
-        self.assertEqual(current, before)
+        self.assertEqual(self.db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone(), before)
+        self.assertEqual((current["generation"], current["blocks"]), (None, blocks))
         self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (main.SCHEMA_VERSION,))
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 

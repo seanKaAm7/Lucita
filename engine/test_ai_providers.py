@@ -126,6 +126,30 @@ class ProviderTests(unittest.TestCase):
             "systemInstruction": {"parts": [{"text": INSTRUCTIONS}]},
         })
 
+    def test_article_requests_use_the_same_schema_for_both_providers(self):
+        self.connection.getresponse.side_effect = [
+            response(openai_data({"type": "output_text", "text": "{}"})),
+            response(gemini_data({"text": "{}"})),
+        ]
+        self.openai.generate_article(KEY, "test", INSTRUCTIONS, NOTE)
+        self.gemini.generate_article(KEY, "test", INSTRUCTIONS, NOTE)
+        opened, gemini = [json.loads(c.kwargs["body"]) for c in self.connection.request.call_args_list]
+        format_spec = opened["text"]["format"]
+        self.assertTrue(format_spec["strict"])
+        self.assertEqual(format_spec["type"], "json_schema")
+        self.assertEqual(gemini["generationConfig"], {"responseMimeType": "application/json",
+                                                      "responseJsonSchema": format_spec["schema"]})
+        self.assertEqual(set(format_spec["schema"]["required"]), {"articleType", "title", "tags", "markdown", "claims"})
+
+    def test_only_unsupported_schema_can_use_plain_generation(self):
+        for message, expected in (
+            ("JSON mode is not supported for this model", "AI_SCHEMA_UNSUPPORTED"),
+            ("Invalid response schema", "AI_PROVIDER_ERROR"),
+            ("Unsupported sampling parameter", "AI_PROVIDER_ERROR"),
+        ):
+            self.connection.getresponse.return_value = response({"error": {"message": message}}, status=400)
+            self.assert_code(expected, self.gemini.generate_article, KEY, "test", INSTRUCTIONS, NOTE)
+
     def test_missing_usage_preserves_nulls_and_zero_observations(self):
         self.connection.getresponse.side_effect = [
             response(openai_data({"type": "output_text", "text": "본문"}, usage={"input_tokens": 0})),

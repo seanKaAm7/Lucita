@@ -36,11 +36,28 @@ export interface DraftSummary extends AISelection {
   updatedAt: number;
 }
 
+export interface DraftClaim {
+  id: string;
+  text: string;
+  kind: "user_fact" | "technical_fact" | "opinion" | "illustrative_example";
+  source: string | null;
+  quote: string | null;
+  status: "matched" | "unverified";
+}
+
+export interface DraftGeneration {
+  articleType: string;
+  title: string;
+  tags: string[];
+  claims: DraftClaim[];
+}
+
 export interface StoredDraft extends DraftSummary {
   markdown: string;
   snapshotId: string;
   blocks: StoredBlock[];
   proposals: DraftProposal[];
+  generation: DraftGeneration | null;
 }
 
 export interface StoredBlock extends MarkdownBlock {
