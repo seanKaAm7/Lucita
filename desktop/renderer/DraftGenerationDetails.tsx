@@ -1,4 +1,4 @@
-import type { DraftClaim, DraftGeneration } from "./bridge";
+import type { DraftClaim, DraftGeneration, DraftWritingContext } from "./bridge";
 import "./draft-generation.css";
 
 const claimKinds: Record<DraftClaim["kind"], string> = {
@@ -14,7 +14,39 @@ function sourceLabel(source: string | null) {
   return attachment ? `생성에 사용한 첨부 ${attachment[1]}` : null;
 }
 
-export function DraftGenerationDetails({ generation }: { generation: DraftGeneration }) {
+function articleTypeSetting({ articleType, presetArticleType }: DraftWritingContext) {
+  if (articleType === "auto") return "이 글만 자동";
+  if (articleType) return `이 글에서 지정 · ${articleType}`;
+  if (presetArticleType) return `프리셋에서 지정 · ${presetArticleType}`;
+  return "자동 선택";
+}
+
+function GenerationWritingDetails({ context }: { context: DraftWritingContext }) {
+  return (
+    <details className="generation-writing">
+      <summary>적용한 작성 설정</summary>
+      <dl className="generation-metadata" aria-label="생성 당시 작성 설정">
+        <dt>작성 프리셋</dt>
+        <dd>{context.presetName ? `${context.presetName} · v${context.presetVersion}` : "프리셋 없음"}</dd>
+        <dt>글 유형 설정</dt>
+        <dd>{articleTypeSetting(context)}</dd>
+        <dt>개인 문체</dt>
+        <dd>{context.styleVersion > 0 ? `v${context.styleVersion}` : "기본 문체"}</dd>
+        {context.presetRules?.trim() && (
+          <>
+            <dt>작성 규칙</dt>
+            <dd className="generation-writing-rules">{context.presetRules}</dd>
+          </>
+        )}
+      </dl>
+    </details>
+  );
+}
+
+export function DraftGenerationDetails({ generation, writingContext }: {
+  generation: DraftGeneration;
+  writingContext: DraftWritingContext;
+}) {
   return (
     <details className="draft-generation">
       <summary>생성 정보</summary>
@@ -27,6 +59,7 @@ export function DraftGenerationDetails({ generation }: { generation: DraftGenera
           <dt>태그</dt>
           <dd>{generation.tags.length ? generation.tags.join(", ") : "태그 없음"}</dd>
         </dl>
+        {writingContext && <GenerationWritingDetails context={writingContext} />}
         <section className="generation-evidence" aria-labelledby="generation-evidence-heading">
           <h2 id="generation-evidence-heading">주장과 근거</h2>
           {generation.claims.length ? (

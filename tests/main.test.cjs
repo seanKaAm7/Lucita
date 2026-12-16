@@ -112,6 +112,35 @@ test('블록 모드가 개행, 빈 줄, 닫히지 않은 코드와 지원 밖 �
   }
 });
 
+test('앱과 엔진의 글 유형 선택지 및 선택 필드 허용 범위가 일치한다', () => {
+  const {execFileSync} = require('node:child_process');
+  const ARTICLE_TYPES = require('../contracts/schemas/writing.json').$defs.articleType.enum;
+  const {registerWriting} = require('../desktop/main/writing-ipc.cjs');
+  const engineTypes = execFileSync('python3', ['-c',
+    'import json, article_schema; print(json.dumps(article_schema.ARTICLE_TYPES))',
+  ], {cwd:path.join(__dirname, '../engine'), encoding:'utf8'});
+  assert.deepEqual(ARTICLE_TYPES, JSON.parse(engineTypes));
+
+  const handlers = new Map();
+  registerWriting((channel, handler) => handlers.set(channel, handler), {request: (_, params) => params});
+  const create = handlers.get('presets.create');
+  const save = handlers.get('requests.save');
+  const preset = {name:'예제', rules:'질문에서 시작한다.'};
+  const request = {noteId:'legacy', expectedRevision:0, mustInclude:'', exclude:'', instructions:'',
+    presetId:null, presetVersion:null};
+  assert.deepEqual(create(preset), preset);
+  assert.deepEqual(save(request), request);
+  for (const articleType of [null, ...ARTICLE_TYPES]) {
+    assert.equal(create({...preset, articleType}).articleType, articleType);
+    assert.equal(save({...request, articleType}).articleType, articleType);
+  }
+  assert.equal(save({...request, articleType:'auto'}).articleType, 'auto');
+  assert.throws(() => create({...preset, articleType:'auto'}), /INVALID_PARAMS/);
+  assert.throws(() => create({name:'필수 필드 누락', articleType:'TIL'}), /INVALID_PARAMS/);
+  assert.throws(() => save({...request, articleType:'미등록'}), /INVALID_PARAMS/);
+  assert.throws(() => save({...request, articleType:'TIL', extra:true}), /INVALID_PARAMS/);
+});
+
 test('파일 선택과 드롭이 동일한 바이트를 엔진으로 전달한다', async t => {
   const fs = require('node:fs');
   const {registerAttachments} = require('../desktop/main/attachment-ipc.cjs');

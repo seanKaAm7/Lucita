@@ -16,8 +16,8 @@ function accepts(rule, value) {
     case 'array': return Array.isArray(value) && value.length <= rule.maxItems &&
       Array.from(value).every(item => accepts(rule.items, item));
     case 'object': return value !== null && typeof value === 'object' && !Array.isArray(value) &&
-      Object.keys(value).length === rule.required.length &&
-      rule.required.every(key => Object.hasOwn(value, key) && accepts(rule.properties[key], value[key]));
+      rule.required.every(key => Object.hasOwn(value, key)) &&
+      Object.keys(value).every(key => Object.hasOwn(rule.properties, key) && accepts(rule.properties[key], value[key]));
     default: return false;
   }
 }

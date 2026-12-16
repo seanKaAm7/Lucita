@@ -31,3 +31,9 @@ Electron main이 엔진 실행 인수로 --db <절대 sqlite 경로>를 전달�
 | snapshotRequest({noteId,noteRevision,requestRevision}) | requests.snapshot | → {snapshotId,noteId,noteRevision,requestRevision,mustInclude,exclude,instructions,presetId,presetVersion,presetName,presetRules} |
 
 request = {noteId,revision,mustInclude,exclude,instructions,presetId,presetVersion,presetName,presetRules}. 최초 revision 0, 작성 요청 문자열 기본 빈 값. 새 메모 생성 시 당시 기본 프리셋 버전을 고정하며 이후 편집·보관·기본 변경은 소급하지 않는다. presetId와 presetVersion은 함께 null 가능. 프리셋 이름 1~80자(공백 이름 금지), 각 규칙과 요청 문자열 최대 8000자. duplicate는 선택한 버전의 이름·규칙만 create에 전달. 동일 스냅샷 재시도는 같은 ID. 모의 미리보기는 원문 확인용이며 작성 요청 반영을 가장하지 않는다. 없는 ID는 NOT_FOUND, 경합은 CONFLICT. 영구 note ID와 preset ID는 비어 있지 않은 64자 이내 문자열. readVersion은 읽기 전용이며 복원은 현재 기대 리비전으로 새 저장을 수행한다.
+
+## T00k · 글 유형 지정
+
+프리셋과 작성 요청에 선택 필드 `articleType`을 추가한다. 프리셋의 `null`은 자동 선택이며 그 밖에는 계획서 4.2에 정의한 글 유형 아홉 가지를 쓴다. 복제 시 이름·규칙과 함께 기본 글 유형도 복사한다. 작성 요청의 `null`은 고정된 프리셋 설정을 따르고, `"auto"`는 이 글만 자동 선택한다. 구버전의 저장 요청에서 이 필드가 생략되면 현재 값을 보존한다. 새 메모의 기본값은 `null`이다. 요청 조회와 스냅샷에는 선택된 프리셋의 `presetArticleType`도 포함한다.
+
+생성 조건에는 확정된 유형이 있을 때만 `articleType`을 전달한다. 글별 지정이 프리셋보다 우선하며 지정값과 다른 유형의 응답은 형식 오류로 처리한다. 초안 조회·저장 결과의 `writingContext`는 생성 시점의 `articleType`, `presetArticleType`, `presetName`, `presetVersion`, `presetRules`, `styleVersion`을 반환한다. 이 값은 현재 편집 중인 메모의 설정과 독립적이다.

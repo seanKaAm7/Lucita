@@ -38,8 +38,9 @@ class ProviderWorkflow(unittest.TestCase):
     def call(self, method, **kwargs):
         return main.invoke(self.db, "ai." + method, kwargs)
 
-    def generate(self, provider, model="sample"):
-        return self.call("generate", noteId="legacy", revision=1, requestRevision=0, provider=provider, model=model)
+    def generate(self, provider, model="sample", request_revision=0):
+        return self.call("generate", noteId="legacy", revision=1, requestRevision=request_revision,
+                         provider=provider, model=model)
 
     def test_selection_usage_and_snapshot_survive_restart(self):
         self.assertIsNone(self.call("settings")["selection"])
@@ -102,6 +103,64 @@ class ProviderWorkflow(unittest.TestCase):
         self.assertEqual(self.generate("gemini")["generation"]["tags"], ["합성 태그"])
         adapter.generate_article.assert_called_once()
         adapter.generate.assert_not_called()
+
+    def test_article_type_override_auto_and_inheritance_use_frozen_request_versions(self):
+        preset = main.invoke(self.db, "presets.create", {
+            "name": "합성 기록", "rules": "결과를 먼저 설명한다.", "articleType": "개발일지",
+        })
+        main.invoke(self.db, "style.save", {"expectedVersion": 0, "rules": "질문으로 시작한다.", "examples": []})
+        request = {
+            "noteId": "legacy", "mustInclude": "", "exclude": "", "instructions": "",
+            "presetId": preset["id"], "presetVersion": 1,
+        }
+        preferred = self.adapters["openai"]
+        alternative = self.adapters["gemini"]
+        result = {"model": "sample", "inputTokens": 3, "outputTokens": 4, "totalTokens": 7}
+        self.call("select", provider="openai", model="sample")
+        main.invoke(self.db, "requests.save", {**request, "expectedRevision": 0, "articleType": "튜토리얼"})
+        preferred.generate.side_effect = [
+            {**result, "markdown": article_response("유형이 다른 합성 본문", articleType="개발일지")},
+            {**result, "markdown": article_response("합성 본문", articleType="튜토리얼")},
+        ]
+        generated = self.generate("openai", request_revision=1)
+        self.assertEqual(generated["generation"]["articleType"], "튜토리얼")
+        self.assertEqual(preferred.generate.call_count, 2)
+        for call in preferred.generate.call_args_list:
+            self.assertEqual(json.loads(call.args[2].splitlines()[1])["articleType"], "튜토리얼")
+        self.assertEqual(self.call("usage")[0]["totalTokens"], 14)
+
+        self.call("select", provider="gemini", model="sample")
+        main.invoke(self.db, "presets.edit", {
+            "id": preset["id"], "name": "새 이름", "rules": "새 규칙", "expectedVersion": 1, "articleType": "TIL",
+        })
+        main.invoke(self.db, "style.save", {"expectedVersion": 1, "rules": "다음 문체", "examples": []})
+        main.invoke(self.db, "requests.save", {**request, "expectedRevision": 1, "articleType": None})
+        alternative.generate.return_value = {**result, "markdown": article_response("합성", articleType="개발일지")}
+        self.generate("gemini", request_revision=2)
+        self.assertEqual(json.loads(alternative.generate.call_args.args[2].splitlines()[1])["articleType"], "개발일지")
+
+        main.invoke(self.db, "requests.save", {**request, "expectedRevision": 2, "articleType": "auto"})
+        alternative.generate.return_value = {**result, "markdown": article_response("합성", articleType="기술 비교")}
+        auto = self.generate("gemini", request_revision=3)
+        self.assertEqual(auto["generation"]["articleType"], "기술 비교")
+        self.assertNotIn("articleType", json.loads(alternative.generate.call_args.args[2].splitlines()[1]))
+
+        expected_context = {
+            "articleType": "튜토리얼", "presetArticleType": "개발일지", "presetName": preset["name"],
+            "presetVersion": 1, "presetRules": preset["rules"], "styleVersion": 1,
+        }
+        draft = main.invoke(self.db, "drafts.save", {
+            "id": generated["draftId"], "expectedRevision": 1, "markdown": "수정된 합성 본문",
+        })
+        self.assertEqual(draft["writingContext"], expected_context)
+        self.assertEqual(main.invoke(self.db, "drafts.get", {"id": draft["id"]})["writingContext"], expected_context)
+        alternative.generate.return_value = {**result, "markdown": "부분 수정 합성 본문"}
+        self.call("rewrite", id=draft["id"], blockId=draft["blocks"][0]["id"], expectedRevision=2,
+                  instruction="짧게 쓴다.", provider="gemini", model="sample")
+        rewrite_rules = json.loads(alternative.generate.call_args.args[2].splitlines()[1])["request"]
+        self.assertEqual(rewrite_rules["articleType"], "튜토리얼")
+        self.assertEqual(rewrite_rules["presetRules"], preset["rules"])
+        self.assertEqual(rewrite_rules["styleRules"], "질문으로 시작한다.")
 
     def test_generation_freezes_style_and_removal_applies_to_next_generation(self):
         rules = "질문으로 시작하고 짧은 문장을 쓴다."

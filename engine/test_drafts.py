@@ -204,6 +204,8 @@ class DraftTests(unittest.TestCase):
         usage = self.call("ai.usage")
         with self.db:
             self.db.execute("DROP TABLE draft_generation")
+            self.db.execute("ALTER TABLE writing_requests DROP COLUMN article_type")
+            self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN article_type")
             self.db.execute("PRAGMA user_version = 7")
 
         reopened, restored_history, restored_usage = self.call_engine(
@@ -213,7 +215,7 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(reopened, {**prior, "generation": None})
         self.assertEqual(restored_history, history)
         self.assertEqual(restored_usage, usage)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (8,))
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (main.SCHEMA_VERSION,))
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 
 

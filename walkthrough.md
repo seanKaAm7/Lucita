@@ -123,3 +123,13 @@ macOS arm64 패키지에서 합성 메모와 초안으로 사용자 테마를 �
 패키지 E2E 5종, 엔진 테스트 78개(임시 macOS Keychain 포함), Node 10개, 기록 도구 2개, Astro 3페이지 빌드가 통과했다. 실제 제공자 요청 형식은 모의 HTTP 응답으로 검사했다. 구조 오류 시 동일 모델의 재시도와 관측된 응답별 토큰을 검증했다.
 
 [메모 인용과 라이트 화면](docs/design-review/generation/fixture-generation-openai-light.png) · [첨부 인용과 좁은 다크 화면](docs/design-review/generation/fixture-generation-gemini-dark.png)
+
+## T00k~T04k · 글 유형 선택과 생성 당시 설정
+
+보존한 v8 엔진으로 합성 자료를 저장한 후 v9 패키지 엔진으로 두 번 열었다. 기존 메모, 작성 요청, 개인 문체, 프리셋 버전 고정, 초안, 생성 정보, 이력과 사용량을 비교했다. 데이터베이스의 무결성과 외래 키 검사도 통과했다.
+
+macOS arm64 앱에서 프리셋의 기본 글 유형을 바꾸고 복제했다. 이미 연결한 글의 버전은 유지됐고, 글별 자동·직접 지정, 변경 취소, 저장과 재실행을 확인했다. 편집을 재개하면 직전 저장 완료 안내를 지우도록 수정하고 두 입력 영역의 회귀 테스트를 추가했다. 실제 Electron 창에서 한글 조합 입력, Tab 이동, Enter 저장, 라이트 및 560px 다크 화면을 검수했다. Impeccable 정적 진단 결과는 0건이었다.
+
+`npm run package`와 `npm run e2e` 5종, 임시 Keychain을 포함한 엔진 80개, Node 11개, 기록 도구 2개, Astro 3페이지 빌드를 통과했다. OpenAI와 Gemini는 합성 응답으로 글 유형 우선순위와 잘못된 응답의 재시도·사용량을 검증했다. 실제 계정은 사용하지 않았다.
+
+[프리셋 상속](docs/design-review/writing/fixture-article-type-light.png) · [글별 지정](docs/design-review/writing/fixture-article-type-narrow-dark.png) · [생성 당시 설정 라이트](docs/design-review/generation/fixture-writing-context-light.png) · [생성 당시 설정 다크](docs/design-review/generation/fixture-writing-context-dark.png)

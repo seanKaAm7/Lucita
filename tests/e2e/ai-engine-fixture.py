@@ -52,13 +52,16 @@ class FixtureKeychain:
 
 
 class FixtureProvider:
-    def __init__(self, label, models_by_key, tokens, style_rules, style_examples, generation, markdown, *, expect_attachments=False):
+    def __init__(self, label, models_by_key, tokens, style_rules, style_examples, generation, markdown, writing,
+                 *, expect_attachments=False):
         self.label = label
         self.models_by_fingerprint = {fingerprint(key): models for key, models in models_by_key.items()}
         self.tokens = tokens
         self.style_rules = style_rules
         self.style_examples = style_examples
         self.generation = {**generation, "markdown": markdown}
+        self.expected_type = generation["articleType"]
+        self.preset_rules = writing["presetRules"]
         self.expect_attachments = expect_attachments
 
     def list_models(self, key):
@@ -71,6 +74,8 @@ class FixtureProvider:
         if (model not in self.list_models(key) or conditions.get("mustInclude") != "얕은 복사"
                 or conditions.get("exclude") != "측정하지 않은 시간"):
             raise RequestError("INVALID_PARAMS", "합성 모델과 작성 조건을 확인하세요.")
+        if conditions.get("articleType") != self.expected_type or conditions.get("presetRules") != self.preset_rules:
+            raise RequestError("INVALID_PARAMS", "고정한 프리셋 규칙과 선택한 글 유형으로 요청했는지 확인하세요.")
 
     def generate(self, key, model, instructions, text):
         settings = request_settings(instructions)
@@ -144,10 +149,11 @@ if __name__ == "__main__":
         "openai": FixtureProvider("OpenAI", {
             "devlog-e2e-openai-first": ["fixture-first"],
             "devlog-e2e-openai-replacement": ["fixture-text", "fixture-text-small"],
-        }, (17, 9, 26), style["rules"], style["examples"], generation["openai"], generation["markdown"]),
+        }, (17, 9, 26), style["rules"], style["examples"], generation["openai"], generation["markdown"],
+            generation["writing"]),
         "gemini": FixtureProvider("Gemini", {
             "devlog-e2e-gemini": ["fixture-gemini"],
         }, (None, 6, None), style["revisedRules"], style["examples"][:1],
-            generation["gemini"], generation["markdown"], expect_attachments=True),
+            generation["gemini"], generation["markdown"], generation["writing"], expect_attachments=True),
     }
     sys.exit(main.main())

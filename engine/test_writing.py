@@ -43,6 +43,7 @@ class WritingTests(unittest.TestCase):
         self.assertEqual(self.call("requests.get", noteId="legacy"), {
             "noteId": "legacy", "revision": 0, "mustInclude": "", "exclude": "", "instructions": "",
             "presetId": None, "presetVersion": None, "presetName": None, "presetRules": None,
+            "articleType": None, "presetArticleType": None,
         })
         first = self.create_preset()
         second = self.create_preset("프로젝트 메모", "변경 사항을 먼저 적는다.")
@@ -94,6 +95,7 @@ class WritingTests(unittest.TestCase):
             "snapshotId": first["snapshotId"], **identity, "mustInclude": params["mustInclude"],
             "exclude": params["exclude"], "instructions": params["instructions"],
             "presetId": preset["id"], "presetVersion": 1, "presetName": preset["name"], "presetRules": preset["rules"],
+            "articleType": None, "presetArticleType": None,
         })
         self.assertNotIn(source, first.values())
         self.call("presets.edit", id=preset["id"], name="새 이름", rules="새 규칙", expectedVersion=1)
@@ -125,6 +127,25 @@ class WritingTests(unittest.TestCase):
         self.assert_error("INVALID_PARAMS", "presets.create", name=preset["name"], rules=preset["rules"], text="합성 원문")
         self.assert_error("INVALID_PARAMS", "presets.create", name=preset["name"], rules=preset["rules"], mustInclude="글별 요청")
 
+    def test_old_saves_keep_article_types_and_null_clears_the_selection(self):
+        preset = self.call("presets.create", name="학습 메모", rules="예시를 든다.", articleType="튜토리얼")
+        edits = {"id": preset["id"], "name": preset["name"], "rules": preset["rules"]}
+        self.call("presets.default", id=preset["id"])
+        note_id = self.create_note()
+        self.assertEqual(self.call("presets.edit", **edits, expectedVersion=1)["articleType"], "튜토리얼")
+        self.assertIsNone(self.call("presets.edit", **edits, expectedVersion=2, articleType=None)["articleType"])
+        pinned = self.call("requests.get", noteId=note_id)
+        self.assertEqual((pinned["articleType"], pinned["presetArticleType"]), (None, "튜토리얼"))
+
+        arguments = self.request_params(note_id, presetId=preset["id"], presetVersion=1)
+        self.call("requests.save", **arguments, articleType="auto")
+        arguments["expectedRevision"] = 1
+        self.assertEqual(self.call("requests.save", **arguments)["articleType"], "auto")
+        arguments["expectedRevision"] = 2
+        reset = self.call("requests.save", **arguments, articleType=None)
+        self.assertEqual(reset["presetArticleType"], "튜토리얼")
+        self.assertEqual(writing.effective_article_type(reset), "튜토리얼")
+
     def test_invalid_inputs_do_not_change_the_current_rows(self):
         note_id = self.create_note()
         name, rules = "𐐀" * 80, "𐐀" * 8_000
@@ -135,12 +156,15 @@ class WritingTests(unittest.TestCase):
             ("presets.create", {"name": "　 \t", "rules": ""}),
             ("presets.create", {"name": name, "rules": rules + "가"}),
             ("presets.create", {"name": name, "rules": "\ud800"}),
+            ("presets.create", {"name": name, "rules": "", "articleType": "auto"}),
             ("presets.archive", {"id": preset["id"], "archived": 1}),
             ("presets.edit", {"id": preset["id"], "name": name, "rules": "", "expectedVersion": True}),
+            ("presets.edit", {"id": preset["id"], "name": name, "rules": "", "expectedVersion": 1, "articleType": True}),
             ("requests.get", {"noteId": "가" * 65}),
             ("requests.save", self.request_params(note_id, presetId=preset["id"])),
             ("requests.save", self.request_params(note_id, presetVersion=1)),
             ("requests.save", self.request_params(note_id, exclude=rules + "가")),
+            ("requests.save", self.request_params(note_id, articleType="없는 유형")),
             ("requests.snapshot", {"noteId": note_id, "noteRevision": False, "requestRevision": 0}),
         ]:
             with self.subTest(method=method):

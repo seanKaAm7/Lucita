@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { writing, type Preset, type WritingRequest } from "./writing-bridge";
+import { ARTICLE_TYPES, writing, type ArticleType, type Preset, type WritingRequest } from "./writing-bridge";
 import "./writing-settings.css";
 
 function useLeaveGuard(dirty: boolean, onBlocked: () => void) {
@@ -25,13 +25,19 @@ function PresetManager({presets, reload}: {presets: Preset[]; reload: () => Prom
   const [selection, select] = useState<Preset | null>(null);
   const [name, setName] = useState("");
   const [rules, setRules] = useState("");
+  const [articleType, setArticleType] = useState<ArticleType | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const edited = name !== (selection?.name ?? "") || rules !== (selection?.rules ?? "");
+  const edited = name !== (selection?.name ?? "") || rules !== (selection?.rules ?? "") ||
+    articleType !== (selection?.articleType ?? null);
   const dirtyMessage = () => setMessage("프리셋을 저장하거나 변경 취소를 눌러 주세요.");
   useLeaveGuard(edited || busy, dirtyMessage);
   function show(preset: Preset | null) {
-    select(preset); setName(preset?.name ?? ""); setRules(preset?.rules ?? ""); setMessage("");
+    select(preset);
+    setName(preset?.name ?? "");
+    setRules(preset?.rules ?? "");
+    setArticleType(preset?.articleType ?? null);
+    setMessage("");
   }
   async function run(action: () => Promise<Preset | null>) {
     setBusy(true); setMessage("");
@@ -43,21 +49,37 @@ function PresetManager({presets, reload}: {presets: Preset[]; reload: () => Prom
   }
   const options = presets.map(p => <option key={p.id} value={p.id}>{p.name}{p.isDefault ? " · 기본" : ""}{p.archived ? " · 보관됨" : ""}</option>);
   return <details className="preset-manager"><summary>프리셋 관리</summary>
-    <fieldset disabled={busy}>
-      <div className="writing-field"><label htmlFor="manage-preset">관리할 프리셋</label><select id="manage-preset" value={selection?.id ?? ""} onChange={e => {
+    <fieldset disabled={busy} onChangeCapture={() => setMessage("")}>
+      <div className="writing-field">
+        <div className="writing-field-label">
+          <label htmlFor="manage-preset">관리할 프리셋</label>
+          {selection && <span className="writing-field-note">버전 {selection.version}</span>}
+        </div>
+        <select id="manage-preset" value={selection?.id ?? ""} onChange={e => {
         if (edited) return dirtyMessage();
         show(presets.find(p => p.id === e.target.value) ?? null);
       }}><option value="">새 프리셋</option>{options}</select></div>
-      <div className="writing-field"><label htmlFor="preset-name">프리셋 이름</label><input id="preset-name" value={name} maxLength={80} onChange={e => setName(e.target.value)} /></div>
+      <div className="writing-field-pair">
+        <div className="writing-field"><label htmlFor="preset-name">프리셋 이름</label><input id="preset-name" value={name} maxLength={80} onChange={e => setName(e.target.value)} /></div>
+        <div className="writing-field">
+          <label htmlFor="preset-article-type">기본 글 유형</label>
+          <select id="preset-article-type" value={articleType ?? ""} onChange={event => {
+            setArticleType(ARTICLE_TYPES.find(type => type === event.target.value) ?? null);
+          }}>
+            <option value="">자동 선택</option>
+            {ARTICLE_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+          </select>
+        </div>
+      </div>
       <div className="writing-field"><label htmlFor="preset-rules">작성 규칙</label><textarea id="preset-rules" rows={3} value={rules} onChange={e => setRules(e.target.value)} /></div>
       {[...rules].length > 8000 && <p role="alert">작성 규칙은 8,000자까지 저장할 수 있습니다.</p>}
       <div className="writing-actions">
         <button disabled={!name.trim() || !edited || [...rules].length > 8000} onClick={() => void run(() => selection
-          ? writing.editPreset({id:selection.id,expectedVersion:selection.version,name,rules})
-          : writing.createPreset({name,rules}))}>프리셋 저장</button>
+          ? writing.editPreset({id:selection.id,expectedVersion:selection.version,name,rules,articleType})
+          : writing.createPreset({name,rules,articleType}))}>프리셋 저장</button>
         {edited && <button onClick={() => show(presets.find(p => p.id === selection?.id) ?? null)}>변경 취소</button>}
         {selection && !edited && <>
-          <button onClick={() => void run(() => writing.createPreset({name:[...name].slice(0,75).join("") + " 복사본",rules}))}>복제</button>
+          <button onClick={() => void run(() => writing.createPreset({name:[...name].slice(0,75).join("") + " 복사본",rules,articleType}))}>복제</button>
           {!selection.archived && <button onClick={() => void run(async () => {
             await writing.defaultPreset({id:selection.isDefault ? null : selection.id});
             return {...selection,isDefault:!selection.isDefault};
@@ -79,7 +101,8 @@ export default function WritingSettings({noteId}: {noteId: string}) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [conflict, setConflict] = useState(false);
   const panel = useRef<HTMLDetailsElement>(null);
-  const dirty = draft !== null && stored !== null && (["mustInclude","exclude","instructions","presetId","presetVersion"] as const).some(key => draft[key] !== stored[key]);
+  const dirty = draft !== null && stored !== null &&
+    (["mustInclude","exclude","instructions","presetId","presetVersion","articleType"] as const).some(key => draft[key] !== stored[key]);
   useLeaveGuard(dirty || busy, () => {
     if (panel.current) panel.current.open = true;
     setMessage("이 메모의 작성 요청을 저장하거나 변경 취소를 눌러 주세요.");
@@ -97,8 +120,8 @@ export default function WritingSettings({noteId}: {noteId: string}) {
     if (!draft || !stored) return;
     setBusy(true); setMessage("");
     try {
-      const {mustInclude,exclude,instructions,presetId,presetVersion} = draft;
-      const result = await writing.saveRequest({noteId,expectedRevision:stored.revision,mustInclude,exclude,instructions,presetId,presetVersion});
+      const {mustInclude,exclude,instructions,presetId,presetVersion,articleType} = draft;
+      const result = await writing.saveRequest({noteId,expectedRevision:stored.revision,mustInclude,exclude,instructions,presetId,presetVersion,articleType});
       setStored(result); setDraft(result); setMessage("작성 요청을 저장했습니다.");
     } catch (e) { setMessage(errorText(e)); setConflict(String(e).includes("CONFLICT")); }
     finally { setBusy(false); }
@@ -110,15 +133,49 @@ export default function WritingSettings({noteId}: {noteId: string}) {
   const tooLong = draft && [draft.mustInclude,draft.exclude,draft.instructions].some(s => [...s].length > 8000);
   return <details ref={panel} className="writing-settings">
     <summary>작성 요청{dirty ? " · 저장 전" : ""}</summary>
-    {draft && <fieldset disabled={busy}>
-      <div className="writing-field"><label htmlFor="request-preset">작성 프리셋</label><select id="request-preset" value={key} onChange={e => {
-        const p = available.find(p => keyOf(p.id,p.version) === e.target.value);
-        setDraft({...draft,presetId:p?.id ?? null,presetVersion:p?.version ?? null,presetName:p?.name ?? null,presetRules:p?.rules ?? null});
-      }}>
-        <option value="">프리셋 없음</option>
-        {pinnedOnly && <option value={key}>{draft.presetName} · v{draft.presetVersion} (고정됨)</option>}
-        {available.map(p => <option key={p.id} value={keyOf(p.id,p.version)}>{p.name} · v{p.version}</option>)}
-      </select></div>
+    {draft && <fieldset disabled={busy} onChangeCapture={() => { if (!conflict) setMessage(""); }}>
+      <div className="writing-field-pair">
+        <div className="writing-field">
+          <label htmlFor="request-preset">작성 프리셋</label>
+          <select id="request-preset" value={key} onChange={event => {
+            const preset = available.find(item => keyOf(item.id,item.version) === event.target.value);
+            setDraft({
+              ...draft,
+              presetId: preset?.id ?? null,
+              presetVersion: preset?.version ?? null,
+              presetName: preset?.name ?? null,
+              presetRules: preset?.rules ?? null,
+              presetArticleType: preset?.articleType ?? null,
+            });
+          }}>
+            <option value="">프리셋 없음</option>
+            {pinnedOnly && <option value={key}>{draft.presetName} · v{draft.presetVersion} (고정됨)</option>}
+            {available.map(p => <option key={p.id} value={keyOf(p.id,p.version)}>{p.name} · v{p.version}</option>)}
+          </select>
+        </div>
+        <div className="writing-field">
+          <label htmlFor="request-article-type">글 유형</label>
+          <select
+            id="request-article-type"
+            value={draft.articleType ?? ""}
+            aria-describedby={draft.articleType == null ? "request-article-type-note" : undefined}
+            onChange={event => {
+              const value = event.target.value;
+              const articleType = value === "auto" ? value : ARTICLE_TYPES.find(type => type === value) ?? null;
+              setDraft({...draft, articleType});
+            }}
+          >
+            <option value="">프리셋 따르기</option>
+            <option value="auto">이 글만 자동</option>
+            {ARTICLE_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
+          </select>
+          {draft.articleType == null && (
+            <span className="writing-field-note" id="request-article-type-note">
+              {draft.presetId ? `프리셋 기본값 · ${draft.presetArticleType ?? "자동 선택"}` : "프리셋을 지정하지 않으면 자동 선택합니다."}
+            </span>
+          )}
+        </div>
+      </div>
       {draft.presetRules && <p className="pinned-rules">{draft.presetRules}</p>}
       {([["mustInclude","꼭 담을 내용"],["exclude","제외할 내용"],["instructions","이 글의 추가 요청"]] as const).map(([field,label]) =>
         <div className="writing-field" key={field}><label htmlFor={field}>{label}</label><textarea id={field} rows={2} value={draft[field]} onChange={e => setDraft({...draft,[field]:e.target.value})}/></div>)}

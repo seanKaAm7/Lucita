@@ -1,13 +1,15 @@
 from uuid import uuid4
 
+from article_schema import ARTICLE_TYPES
 from errors import RequestError
 from library import MAX_SQLITE_INTEGER, get_note, is_revision, is_utf8_string
 
 
 MAX_TEXT_LENGTH = 8_000
+PRESERVE_ARTICLE_TYPE = object()
 
 CURRENT_PRESETS = """
-    SELECT p.id, v.name, v.rules, v.version, p.archived, p.is_default
+    SELECT p.id, v.name, v.rules, v.version, p.archived, p.is_default, v.article_type
     FROM writing_presets AS p
     JOIN writing_preset_versions AS v ON v.preset_id = p.id AND v.version = (
         SELECT MAX(version) FROM writing_preset_versions WHERE preset_id = p.id
@@ -16,7 +18,7 @@ CURRENT_PRESETS = """
 
 REQUEST_VERSIONS = """
     SELECT r.revision, r.must_include, r.exclude, r.instructions,
-           r.preset_id, r.preset_version, v.name, v.rules
+           r.preset_id, r.preset_version, v.name, v.rules, r.article_type, v.article_type
     FROM writing_requests AS r
     LEFT JOIN writing_preset_versions AS v
         ON v.preset_id = r.preset_id AND v.version = r.preset_version
@@ -94,9 +96,27 @@ def initialize_style_snapshots(database):
     database.execute("ALTER TABLE writing_request_snapshots_v7 RENAME TO writing_request_snapshots")
 
 
+def initialize_article_types(database):
+    preset_types = ", ".join("'" + name.replace("'", "''") + "'" for name in ARTICLE_TYPES)
+    database.execute(f"""
+        ALTER TABLE writing_preset_versions ADD COLUMN article_type TEXT
+        CHECK (article_type IN ({preset_types}))
+    """)
+    database.execute(f"""
+        ALTER TABLE writing_requests ADD COLUMN article_type TEXT
+        CHECK (article_type IN ({preset_types}, 'auto'))
+    """)
+
+
 def init_request(database, note_id):
-    default = database.execute(CURRENT_PRESETS + " WHERE p.is_default = 1").fetchone()
-    preset_id, preset_version = (default[0], default[3]) if default else (None, None)
+    default = database.execute("""
+        SELECT p.id, MAX(v.version)
+        FROM writing_presets AS p
+        JOIN writing_preset_versions AS v ON v.preset_id = p.id
+        WHERE p.is_default = 1
+        GROUP BY p.id
+    """).fetchone()
+    preset_id, preset_version = default or (None, None)
     database.execute("""
         INSERT INTO writing_requests
             (note_id, revision, must_include, exclude, instructions, preset_id, preset_version)
@@ -106,10 +126,10 @@ def init_request(database, note_id):
 
 
 def preset_result(row):
-    preset_id, name, rules, version, archived, is_default = row
+    preset_id, name, rules, version, archived, is_default, article_type = row
     return {
         "id": preset_id, "name": name, "rules": rules, "version": version,
-        "archived": bool(archived), "isDefault": bool(is_default),
+        "archived": bool(archived), "isDefault": bool(is_default), "articleType": article_type,
     }
 
 
@@ -120,25 +140,27 @@ def get_preset(database, preset_id):
     return preset_result(row)
 
 
-def create_preset(database, name, rules):
+def create_preset(database, name, rules, article_type=None):
     preset_id = uuid4().hex
     database.execute("INSERT INTO writing_presets (id) VALUES (?)", (preset_id,))
-    insert_preset_version(database, preset_id, 1, name, rules)
+    insert_preset_version(database, preset_id, 1, name, rules, article_type)
     return get_preset(database, preset_id)
 
 
-def insert_preset_version(database, preset_id, version, name, rules):
+def insert_preset_version(database, preset_id, version, name, rules, article_type):
     database.execute("""
-        INSERT INTO writing_preset_versions (preset_id, version, name, rules)
-        VALUES (?, ?, ?, ?)
-    """, (preset_id, version, name, rules))
+        INSERT INTO writing_preset_versions (preset_id, version, name, rules, article_type)
+        VALUES (?, ?, ?, ?, ?)
+    """, (preset_id, version, name, rules, article_type))
 
 
-def edit_preset(database, preset_id, name, rules, expected_version):
+def edit_preset(database, preset_id, name, rules, expected_version, article_type=PRESERVE_ARTICLE_TYPE):
     current = get_preset(database, preset_id)
     if current["version"] != expected_version or expected_version == MAX_SQLITE_INTEGER:
         raise RequestError("CONFLICT", "작성 프리셋의 저장 버전이 바뀌었습니다.")
-    insert_preset_version(database, preset_id, expected_version + 1, name, rules)
+    if article_type is PRESERVE_ARTICLE_TYPE:
+        article_type = current["articleType"]
+    insert_preset_version(database, preset_id, expected_version + 1, name, rules, article_type)
     return get_preset(database, preset_id)
 
 
@@ -169,15 +191,18 @@ def get_request(database, note_id, revision=None):
     if row is None:
         raise RequestError("NOT_FOUND", "메모의 작성 요청을 찾을 수 없습니다.")
 
-    revision, must_include, exclude, instructions, preset_id, preset_version, preset_name, preset_rules = row
+    (revision, must_include, exclude, instructions, preset_id, preset_version,
+     preset_name, preset_rules, article_type, preset_article_type) = row
     return {
         "noteId": note_id, "revision": revision, "mustInclude": must_include, "exclude": exclude,
         "instructions": instructions, "presetId": preset_id, "presetVersion": preset_version,
         "presetName": preset_name, "presetRules": preset_rules,
+        "articleType": article_type, "presetArticleType": preset_article_type,
     }
 
 
-def save_request(database, note_id, expected_revision, must_include, exclude, instructions, preset_id, preset_version):
+def save_request(database, note_id, expected_revision, must_include, exclude, instructions, preset_id, preset_version,
+                 article_type=PRESERVE_ARTICLE_TYPE):
     current = get_request(database, note_id)
     if current["revision"] != expected_revision or expected_revision == MAX_SQLITE_INTEGER:
         raise RequestError("CONFLICT", "작성 요청의 저장 버전이 바뀌었습니다.")
@@ -188,12 +213,14 @@ def save_request(database, note_id, expected_revision, must_include, exclude, in
         if version is None:
             raise RequestError("NOT_FOUND", "작성 프리셋 버전을 찾을 수 없습니다.")
 
+    if article_type is PRESERVE_ARTICLE_TYPE:
+        article_type = current["articleType"]
     revision = expected_revision + 1
     database.execute("""
         INSERT INTO writing_requests
-            (note_id, revision, must_include, exclude, instructions, preset_id, preset_version)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, (note_id, revision, must_include, exclude, instructions, preset_id, preset_version))
+            (note_id, revision, must_include, exclude, instructions, preset_id, preset_version, article_type)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (note_id, revision, must_include, exclude, instructions, preset_id, preset_version, article_type))
     return get_request(database, note_id, revision)
 
 
@@ -226,6 +253,20 @@ def snapshot_request(database, note_id, note_revision, request_revision, *, styl
 def snapshot_current_request(database, note_id, note_revision):
     request = get_request(database, note_id)
     return snapshot_request(database, note_id, note_revision, request["revision"])
+
+
+def get_snapshot_request(database, snapshot_id):
+    note_id, request_revision, style_version = database.execute("""
+        SELECT note_id, request_revision, style_version FROM writing_request_snapshots WHERE snapshot_id = ?
+    """, (snapshot_id,)).fetchone()
+    return {**get_request(database, note_id, request_revision), "styleVersion": style_version}
+
+
+def effective_article_type(request):
+    article_type = request["articleType"]
+    if article_type == "auto":
+        return None
+    return request["presetArticleType"] if article_type is None else article_type
 
 
 def valid_id(value):
@@ -270,10 +311,19 @@ OPERATIONS = {
 }
 
 
+ARTICLE_TYPE_FIELDS = {
+    "presets.create": ARTICLE_TYPES,
+    "presets.edit": ARTICLE_TYPES,
+    "requests.save": (*ARTICLE_TYPES, "auto"),
+}
+
+
 def invoke(database, method, params):
     if method not in OPERATIONS:
         raise RequestError("METHOD_NOT_FOUND", "등록된 요청 메서드를 사용하세요.")
     handler, fields = OPERATIONS[method]
+    if method in ARTICLE_TYPE_FIELDS and "articleType" in params:
+        fields = {**fields, "articleType": lambda value: value is None or value in ARTICLE_TYPE_FIELDS[method]}
     matched_fields = params.keys() == fields.keys()
     if not matched_fields or not all(validate(params[field]) for field, validate in fields.items()):
         raise RequestError("INVALID_PARAMS", "요청 매개변수를 확인하세요.")

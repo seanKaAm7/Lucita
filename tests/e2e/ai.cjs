@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { rules: styleRules, revisedRules, examples: styleExamples } = require('./style-fixture.json');
 const generationFixture = require('./generation-fixture.json');
+const presetFixture = generationFixture.writing;
 
 const root = path.resolve(__dirname, '../..');
 const appBundle = path.join(root, 'release/mac-arm64/DevLog Agent.app');
@@ -41,6 +42,7 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 const text = (page, value) => page.getByText(value, { exact: true });
 const draftEditor = (page) => page.getByRole('textbox', { name: 'AI 초안 Markdown 원문', exact: true });
 const savedDraftList = (page) => page.getByRole('list', { name: '저장된 초안 목록' });
+const articleType = (page) => page.getByRole('combobox', { name: '글 유형', exact: true });
 
 function launch(bundle, profile, fixture = false) {
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
@@ -261,6 +263,14 @@ async function listProviderDraft(page, provider, model) {
     { ...expected.claims[0], status: 'matched' },
     { ...expected.claims[1], source: null, quote: null, status: 'unverified' },
   ]);
+  assert.deepEqual(full.writingContext, {
+    articleType: provider === 'openai' ? null : expected.articleType,
+    presetArticleType: generationFixture.openai.articleType,
+    presetName: presetFixture.presetName,
+    presetVersion: 1,
+    presetRules: presetFixture.presetRules,
+    styleVersion: provider === 'openai' ? 1 : 2,
+  });
   return full;
 }
 
@@ -274,7 +284,7 @@ async function verifyGenerationUI(app, page, draft, { mode, width, height }) {
   const previousSize = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize());
   const previousMode = await page.getByLabel('외관', { exact: true }).inputValue();
   const details = page.locator('details.draft-generation');
-  const summary = details.locator('summary');
+  const summary = details.locator(':scope > summary');
   const heading = details.getByRole('heading', { name: '주장과 근거', exact: true });
   assert.equal(await summary.innerText(), '생성 정보');
   assert.equal(await heading.isVisible(), false);
@@ -300,6 +310,18 @@ async function verifyGenerationUI(app, page, draft, { mode, width, height }) {
   if (draft.provider === 'gemini') {
     assert.equal(await text(details, generationFixture.gemini.claims[1].quote).count(), 0);
   }
+  const context = details.locator('.generation-writing');
+  const contextSummary = context.locator('summary');
+  assert.equal(await contextSummary.innerText(), '적용한 작성 설정');
+  await contextSummary.press('Enter');
+  const { articleType: override, presetArticleType, presetName, presetVersion, presetRules, styleVersion } = draft.writingContext;
+  await text(context, `${presetName} · v${presetVersion}`).waitFor();
+  await text(context, override ? `이 글에서 지정 · ${override}` : `프리셋에서 지정 · ${presetArticleType}`).waitFor();
+  await text(context, `v${styleVersion}`).waitFor();
+  await text(context, presetRules).waitFor();
+  await context.evaluate(element => element.scrollIntoView({ block: 'center' }));
+  await captureWithoutOverflow(page, `fixture-writing-context-${mode}.png`, generationShots);
+  await contextSummary.press('Enter');
   await summary.scrollIntoViewIfNeeded();
   await captureWithoutOverflow(page, `fixture-generation-${draft.provider}-${mode}.png`, generationShots);
   await summary.press('Enter');
@@ -725,6 +747,15 @@ async function verifyOfflineUI(directory) {
     await editor.fill(sourceNote);
     await text(page, '로컬에 저장됨').waitFor();
     await page.locator('details.writing-settings > summary').click();
+    const manager = page.locator('.preset-manager > summary');
+    await manager.click();
+    await page.getByLabel('프리셋 이름',{exact:true}).fill(presetFixture.presetName);
+    await page.getByLabel('작성 규칙',{exact:true}).fill(presetFixture.presetRules);
+    await page.getByLabel('기본 글 유형',{exact:true}).selectOption(generationFixture.openai.articleType);
+    await button(page, '프리셋 저장').click();
+    const preset = page.getByLabel('작성 프리셋',{exact:true});
+    await preset.selectOption({label: `${presetFixture.presetName} · v1`});
+    await manager.click();
     await page.getByLabel('꼭 담을 내용').fill('얕은 복사');
     await page.getByLabel('제외할 내용').fill('측정하지 않은 시간');
     await button(page, '작성 요청 저장').click();
@@ -755,6 +786,23 @@ async function verifyOfflineUI(directory) {
     await draftBuffer.fill(openai.markdown);
     await button(page, '메모 편집').click();
     assert.equal(await editor.inputValue(), sourceNote);
+    if (!(await articleType(page).isVisible())) {
+      await page.locator('details.writing-settings > summary').click();
+    }
+    if (!(await page.getByLabel('프리셋 이름',{exact:true}).isVisible())) {
+      await manager.click();
+    }
+    await page.getByLabel('관리할 프리셋').selectOption({label:presetFixture.presetName});
+    await page.getByLabel('작성 규칙',{exact:true}).fill(presetFixture.revisedRules);
+    await page.getByLabel('기본 글 유형',{exact:true}).selectOption(presetFixture.revisedType);
+    await button(page, '프리셋 저장').click();
+    await text(page.locator('.preset-manager'), '프리셋을 저장했습니다.').waitFor();
+    assert.match(await preset.locator('option:checked').textContent(), /v1 \(고정됨\)/);
+    await manager.click();
+    await articleType(page).selectOption(generationFixture.gemini.articleType);
+    await button(page, '작성 요청 저장').click();
+    await text(page, '작성 요청을 저장했습니다.').waitFor();
+    assert.deepEqual(await readDraft(page, openai.id), openai);
 
     await openSettings(page);
     await page.getByLabel('제공자', { exact: true }).selectOption('gemini');
@@ -837,7 +885,7 @@ async function verifyOfflineUI(directory) {
   } finally {
     await app.close();
   }
-  console.log('복제 패키지 양 제공자 합성 응답의 구조화된 글·인용 근거, 문체, 수정·이력 복원, 원본·사용량 보존 검증 통과');
+  console.log('복제 패키지 양 제공자 합성 응답의 글 유형 우선순위·고정 프리셋·문체·인용 근거와 초안 편집 회귀 검증 통과');
 }
 
 async function assertOriginalNote(page) {

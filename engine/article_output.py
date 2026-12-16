@@ -75,7 +75,7 @@ def read_claim(value, sources):
     }
 
 
-def parse(raw, note_text, attachments):
+def parse(raw, note_text, attachments, *, expected_article_type=None):
     if not isinstance(raw, str):
         raise invalid_output()
     raw = raw.strip()
@@ -91,6 +91,8 @@ def parse(raw, note_text, attachments):
 
     article_type, title, tags = article["articleType"], article["title"], article["tags"]
     markdown, claims = article["markdown"], article["claims"]
+    if expected_article_type is not None and article_type != expected_article_type:
+        raise invalid_output()
     if (article_type not in ARTICLE_TYPES or not single_line(title, MAX_TITLE_LENGTH)
             or not isinstance(tags, list) or len(tags) > MAX_TAGS
             or any(not single_line(tag, MAX_TAG_LENGTH) for tag in tags)

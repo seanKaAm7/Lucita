@@ -35,6 +35,22 @@
 .generation-metadata dd { margin: 0; }
 .generation-title { font-weight: 650; }
 
+.generation-writing {
+  border-block-start: 1px solid var(--line);
+}
+
+.generation-writing > summary {
+  padding-block: 8px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.generation-writing > summary:hover { background: var(--quiet-hover); }
+.generation-writing > summary:focus-visible { outline-offset: -2px; }
+
+.generation-writing-rules { white-space: pre-wrap; }
+
 .generation-evidence > h2 {
   margin: 0 0 4px;
   font-size: 0.9375rem;

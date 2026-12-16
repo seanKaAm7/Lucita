@@ -500,7 +500,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
               {!stored && <button type="button" className="retry" onClick={() => void load()}>다시 불러오기</button>}
             </div>
           )}
-          {stored?.generation && <DraftGenerationDetails generation={stored.generation} />}
+          {stored?.generation && <DraftGenerationDetails generation={stored.generation} writingContext={stored.writingContext} />}
           {blocks && (
             <div className="history-controls">
               <label htmlFor="block-selection">편집할 블록</label>

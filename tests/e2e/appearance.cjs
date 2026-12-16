@@ -80,6 +80,9 @@ async function setMode(page, mode) {
 
 async function verifyDraftAndUsage(page, seeded) {
   assert.equal(seeded.draft.generation, null);
+  assert.deepEqual(seeded.draft.writingContext, {
+    articleType: null, presetArticleType: null, presetName: null, presetVersion: null, presetRules: null, styleVersion: 0,
+  });
   assert.deepEqual(await page.evaluate((id) => window.devlog.drafts.get({ id }), seeded.draft.id), seeded.draft);
   assert.deepEqual(await page.evaluate(() => window.devlog.readNote({ noteId: 'legacy' })), seeded.note);
   assert.deepEqual(await page.evaluate(() => window.devlog.ai.usage()), seeded.usage);

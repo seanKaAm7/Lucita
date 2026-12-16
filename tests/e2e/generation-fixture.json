@@ -1,5 +1,11 @@
 {
   "markdown": "# 리스트 복사 실험\n\n합성 초안입니다. 얕은 복사에서는 중첩 리스트를 공유합니다.",
+  "writing": {
+    "presetName": "복사 실험 기록",
+    "presetRules": "어떤 동작을 비교했는지 첫 문단에 적는다.",
+    "revisedType": "기술 비교",
+    "revisedRules": "비교할 기준을 첫 문단에 적는다."
+  },
   "openai": {
     "articleType": "TIL",
     "title": "중첩 리스트를 복사한 날",

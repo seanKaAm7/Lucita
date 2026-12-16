@@ -5,6 +5,7 @@ from uuid import uuid4
 import draft_history
 import library
 import markdown_blocks
+import writing
 from errors import RequestError
 
 
@@ -147,6 +148,11 @@ def get_draft(database, draft_id):
     *fields, generation = row
     draft = dict(zip((*METADATA_KEYS, "markdown", "snapshotId"), fields))
     draft["generation"] = json.loads(generation) if generation is not None else None
+    request = writing.get_snapshot_request(database, draft["snapshotId"])
+    draft["writingContext"] = {
+        key: request[key] for key in ("articleType", "presetArticleType", "presetName", "presetVersion",
+                                      "presetRules", "styleVersion")
+    }
     draft["blocks"] = draft_history.block_results(database.execute("""
         SELECT id, type, text, locked FROM draft_blocks WHERE draft_id = ? ORDER BY position
     """, (draft_id,)))

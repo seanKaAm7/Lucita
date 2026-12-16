@@ -1,5 +1,6 @@
 import type { AIBridge, AISelection } from "./ai-bridge";
 import type { MarkdownBlock } from "./markdown-blocks";
+import type { ArticleType, ArticleTypeChoice } from "./writing-bridge";
 import type { AppearanceSave, AppearanceState } from "../shared/appearance.mjs";
 
 export type ThemeMode = "system" | "light" | "dark";
@@ -52,12 +53,22 @@ export interface DraftGeneration {
   claims: DraftClaim[];
 }
 
+export interface DraftWritingContext {
+  articleType: ArticleTypeChoice;
+  presetArticleType: ArticleType | null;
+  presetName: string | null;
+  presetVersion: number | null;
+  presetRules: string | null;
+  styleVersion: number;
+}
+
 export interface StoredDraft extends DraftSummary {
   markdown: string;
   snapshotId: string;
   blocks: StoredBlock[];
   proposals: DraftProposal[];
   generation: DraftGeneration | null;
+  writingContext: DraftWritingContext;
 }
 
 export interface StoredBlock extends MarkdownBlock {
