@@ -209,6 +209,9 @@ class DraftTests(unittest.TestCase):
             self.db.execute("DROP TABLE draft_generation")
             self.db.execute("ALTER TABLE writing_requests DROP COLUMN article_type")
             self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN article_type")
+            self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN description")
+            self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN created_at")
+            self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN restored_from")
             self.db.execute("PRAGMA user_version = 7")
 
         reopened, restored_history, restored_usage = self.call_engine(

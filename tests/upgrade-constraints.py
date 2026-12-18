@@ -1,8 +1,8 @@
-"""v9과 v10 패키지 엔진 사이의 저장 데이터와 검수 이력을 임시 DB에서 검사한다."""
+"""v9 또는 v10의 데이터 및 검수 이력을 v11 패키지에서 열어 검증한다."""
+import argparse
 import json
 import sqlite3
 import subprocess
-import sys
 from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,24 +29,29 @@ def engine(executable, db):
             assert child.wait(timeout=10) == 0
 
 
-def check(previous_engine, db):
+def check(previous_engine, db, candidate):
     fixture = json.loads((ROOT / "contracts/fixtures/writing-constraints.json").read_text(encoding="utf-8"))
     with engine(previous_engine, db) as call:
         original = call("notes.save", expectedRevision=0, text=fixture["text"].replace("\n", "\r\n"))
+        with closing(sqlite3.connect(db)) as conn:
+            previous_version, = conn.execute("PRAGMA user_version").fetchone()
+            assert previous_version in (9, 10)
         style = call("style.save", expectedVersion=0, rules="짧은 예시로 시작한다.", examples=["복사하면 어떻게 될까?"])
-        preset = call("presets.create", name="합성 메모", rules="비교부터 적는다.", articleType="기술 비교")
+        preset = call("presets.create", name="합성 메모", rules="비교부터 적는다. 비공개 문구", articleType="기술 비교")
+        call("presets.default", id=preset["id"])
         request = dict(noteId="legacy", mustInclude="복사", exclude="비공개 문구", instructions="짧게",
                        presetId=preset["id"], presetVersion=1, articleType="코드 분석")
-        old = call("requests.save", expectedRevision=0, **request)
+        extra = {"constraints": fixture["constraints"]} if previous_version == 10 else {}
+        old = call("requests.save", expectedRevision=0, **request, **extra)
         snapshot = call("requests.snapshot", noteId="legacy", noteRevision=1, requestRevision=1)
         call("presets.edit", id=preset["id"], name="새 설정", rules="예시", expectedVersion=1, articleType="TIL")
         presets = call("presets.list")
         generation = {"articleType": "코드 분석", "title": "이전 제목", "tags": ["합성"], "claims": []}
-        # v9의 생성 결과를 재현한다. 공급자나 실제 Keychain에 연결하지 않는다.
+        # 이전 앱의 생성 결과를 재현한다. 공급자나 실제 Keychain에 연결하지 않는다.
         with closing(sqlite3.connect(db)) as conn, conn:
-            assert conn.execute("PRAGMA user_version").fetchone() == (9,)
             conn.execute("PRAGMA foreign_keys = ON")
-            conn.execute("INSERT INTO drafts VALUES ('d','legacy',?,'gemini','fixture','기존 초안',1,1,1)",
+            conn.execute("INSERT INTO drafts (id,note_id,snapshot_id,provider,model,markdown,revision,created_at,updated_at) "
+                         "VALUES ('d','legacy',?,'gemini','fixture','기존 초안',1,1,1)",
                          (snapshot["snapshotId"],))
             conn.execute("INSERT INTO draft_blocks VALUES ('block','d',0,'paragraph','기존 초안',0)")
             conn.execute("INSERT INTO draft_versions VALUES ('d',1,1,'generate',NULL,'기존 초안')")
@@ -54,36 +59,63 @@ def check(previous_engine, db):
             conn.execute("INSERT INTO draft_generation VALUES ('d',?)", (json.dumps(generation),))
             conn.execute("INSERT INTO ai_usage VALUES (1,'gemini','fixture',5,3,8,?,1)", (snapshot["snapshotId"],))
         draft = call("drafts.save", id="d", expectedRevision=1, markdown="값을 복사했다.")
+        if previous_version == 10:
+            draft = call("drafts.reviewConstraint", id="d", expectedRevision=2, constraintId="meaning",
+                         expectedReviewRevision=0, action="confirm", blockId=draft["blocks"][0]["id"])
         history = call("drafts.versions", id="d")
         usage = call("ai.usage")
 
-    with engine(PACKAGE, db) as call:
-        assert call("requests.get", noteId="legacy") == {**old, "constraints": []}
+    with engine(candidate, db) as call:
+        assert call("requests.get", noteId="legacy") == {"constraints": [], **old}
         migrated = call("drafts.get", id="d")
-        assert {key: value for key, value in migrated.items() if key != "constraintResults"} == draft
-        assert [item["state"] for item in migrated["constraintResults"]] == ["needs_confirmation"] * 2
+        if previous_version == 10:
+            assert migrated == draft
+            assert migrated["constraintResults"][0]["state"] == "fulfilled"
+        else:
+            assert {key: value for key, value in migrated.items() if key != "constraintResults"} == draft
+            assert [item["state"] for item in migrated["constraintResults"]] == ["needs_confirmation"] * 2
         confirmed = call("drafts.reviewConstraint", id="d", expectedRevision=2, constraintId="legacy-include",
                          expectedReviewRevision=0, action="confirm", blockId=draft["blocks"][0]["id"])
         assert confirmed["constraintResults"][0]["state"] == "fulfilled"
         updated = call("requests.save", expectedRevision=1, constraints=fixture["constraints"], **request)
         assert updated["constraints"] == fixture["constraints"]
         assert call("requests.snapshot", noteId="legacy", noteRevision=1, requestRevision=1) == {
-            **snapshot, "constraints": []}
-    with engine(PACKAGE, db) as call:
+            "constraints": [], **snapshot}
+        assert call("presets.list") == [{**row, "description": "", "createdAt": None, "restoredFrom": None}
+                                         for row in presets]
+        saved = call("presets.saveFromWritingSettings", noteId="legacy", expectedRevision=2, name="새 기록",
+                     includeRules=True, includeArticleType=True)
+        assert saved["rules"] == "비교부터 적는다. [비공개]"
+        assert saved["articleType"] == "코드 분석"
+        restored = call("presets.restore", id=preset["id"], expectedVersion=2, version=1)
+        assert (restored["version"], restored["restoredFrom"], restored["isDefault"]) == (3, 1, True)
+        assert restored["rules"] == preset["rules"]
+        assert restored["createdAt"] is not None
+        preset_versions = call("presets.versions", id=preset["id"])
+        assert [row["version"] for row in preset_versions] == [3, 2, 1]
+        assert [row["createdAt"] for row in preset_versions[1:]] == [None, None]
+    with engine(candidate, db) as call:
         assert call("drafts.get", id="d") == confirmed
         assert call("requests.get", noteId="legacy") == updated
         assert call("drafts.versions", id="d") == history
         assert call("notes.get") == original
         assert call("style.get") == style
-        assert call("presets.list") == presets
+        assert call("presets.list") == [restored, saved]
+        assert call("presets.versions", id=preset["id"]) == preset_versions
+        assert call("requests.get", noteId=call("library.create")["id"])["presetVersion"] == 3
         assert call("ai.usage") == usage
     with closing(sqlite3.connect(db)) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone() == (10,)
+        assert conn.execute("PRAGMA user_version").fetchone() == (11,)
         assert not conn.execute("PRAGMA foreign_key_check").fetchall()
         assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    return previous_version
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("previous_engine", type=Path, help="보존한 v9 또는 v10 엔진")
+    parser.add_argument("--candidate", type=Path, default=PACKAGE, help="검증할 엔진 경로. 기본값은 macOS 패키지 엔진")
+    args = parser.parse_args()
     with TemporaryDirectory() as folder:
-        check(Path(sys.argv[1]).resolve(), Path(folder) / "fixture.sqlite3")
-    print("v9→v10 패키지 이전과 재실행 통과. 원본·작성 버전·문체·초안·이력·사용량·검수 확인과 무결성 검증.")
+        version = check(args.previous_engine.resolve(), Path(folder) / "fixture.sqlite3", args.candidate.resolve())
+    print(f"v{version}→v11 패키지 이전과 재실행 통과. 원본·문체·초안·사용량·검수와 프리셋 재사용·복원 및 무결성 검증.")

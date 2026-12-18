@@ -123,7 +123,7 @@ class WritingTests(unittest.TestCase):
         self.call("presets.edit", id=preset["id"], name="두 번째 버전", rules="수정된 규칙", expectedVersion=1)
         copied = self.create_preset(request["presetName"], request["presetRules"])
         self.assertNotEqual(copied["id"], preset["id"])
-        self.assertEqual(copied, {**preset, "id": copied["id"]})
+        self.assertEqual(copied, {**preset, "id": copied["id"], "createdAt": copied["createdAt"]})
         self.assert_error("INVALID_PARAMS", "presets.create", name=preset["name"], rules=preset["rules"], text="합성 원문")
         self.assert_error("INVALID_PARAMS", "presets.create", name=preset["name"], rules=preset["rules"], mustInclude="글별 요청")
 

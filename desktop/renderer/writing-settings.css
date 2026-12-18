@@ -18,3 +18,60 @@
 .writing-settings p { margin: 0 0 10px; line-height: 1.5; }
 .pinned-rules { white-space: pre-wrap; overflow-wrap: anywhere; }
 .preset-manager { border-top: 1px solid var(--line); }
+
+.preset-reuse {
+  border-block-start: 1px solid var(--line);
+  padding-block: 14px 12px;
+}
+
+.preset-reuse h3, .preset-comparison h4 {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  margin: 0 0 8px;
+}
+
+.preset-reuse fieldset { padding-block: 0; }
+.preset-reuse fieldset > p { margin-block-end: 0; }
+.preset-reuse > p { overflow-wrap: anywhere; }
+
+.preset-copy-options, .preset-history-body, .preset-comparison { display: grid; gap: 12px; min-inline-size: 0; }
+.preset-copy-option { border-block-start: 1px solid var(--line); padding-block-start: 10px; min-inline-size: 0; }
+.preset-copy-option label { display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
+.writing-settings:is(details) .preset-copy-option input[type="checkbox"] {
+  inline-size: 16px;
+  min-block-size: 16px;
+  margin: 4px 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.preset-copy-option p, .preset-copy-rules { margin: 4px 0 0 24px; }
+.preset-copy-rules {
+  max-block-size: 12rem;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  font: inherit;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.preset-history { border-block-start: 1px solid var(--line); min-inline-size: 0; }
+.preset-history[open] > summary { margin-block-end: 10px; }
+.preset-history .writing-actions { align-items: center; }
+.preset-comparison-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 12px;
+}
+.preset-comparison-fields > div { border-block-start: 1px solid var(--line); min-inline-size: 0; padding-block-start: 8px; }
+.preset-comparison-fields dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+}
+.preset-comparison-fields dt { color: var(--secondary-ink); }
+.preset-comparison-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

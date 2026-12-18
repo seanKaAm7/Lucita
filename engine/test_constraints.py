@@ -247,6 +247,9 @@ class ConstraintTests(unittest.TestCase):
             self.db.execute("DROP TABLE draft_constraint_reviews")
             self.db.execute("DROP TABLE writing_constraints")
             self.db.execute("ALTER TABLE drafts DROP COLUMN review_basis_revision")
+            self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN description")
+            self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN created_at")
+            self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN restored_from")
             self.db.execute("PRAGMA user_version = 9")
 
         initialize = constraints.initialize
@@ -263,7 +266,7 @@ class ConstraintTests(unittest.TestCase):
         self.assertIsNone(self.db.execute("SELECT 1 FROM sqlite_schema WHERE name = 'writing_constraints'").fetchone())
 
         main.initialize_database(self.db)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (10,))
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (main.SCHEMA_VERSION,))
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
         self.assertEqual(self.call("notes.get")["text"], note["text"])
         self.assertEqual(self.call("drafts.get", id=draft["id"]), draft)

@@ -1,0 +1,8 @@
+{
+  "original": {"name":"실행 기록","description":"개발 실습용","rules":"관찰한 동작부터 쓴다. 합성 비공개 문구","articleType":"개발일지"},
+  "edited": {"name":"짧은 기록","description":"학습용","rules":"질문으로 시작한다.","articleType":"TIL"},
+  "privateText": "합성 비공개 문구",
+  "oneOffType": "코드 분석",
+  "preview": {"rules":"관찰한 동작부터 쓴다. [비공개]","articleType":"코드 분석"},
+  "copy": {"name":"공통 실습 규칙","includeRules":true,"includeArticleType":true}
+}

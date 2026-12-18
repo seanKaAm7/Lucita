@@ -41,3 +41,7 @@ request = {noteId,revision,mustInclude,exclude,instructions,presetId,presetVersi
 ## T00l · 원본 범위와 반영 확인
 
 작성 요청의 `constraints`, 저장된 초안의 `constraintResults`, `drafts.reviewConstraint`의 판정 및 전송 제외 처리는 [작성 조건 계약](constraint-contract.md)을 따른다. 스키마와 합성 예시는 각각 `contracts/schemas/writing.json`, `contracts/fixtures/writing-constraints.json`에 있다.
+
+## T00m · 프리셋 이력과 글별 설정 재사용
+
+버전 조회 및 복원, 재사용할 항목의 미리보기와 복사 계약은 [프리셋 계약](preset-contract.md)에 있다. `contracts/fixtures/preset-reuse.json`에서 이전에 연결한 프리셋, 수정한 프리셋, 글별 설정과 복사 결과를 비교할 수 있다.

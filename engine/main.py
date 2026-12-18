@@ -16,7 +16,7 @@ import writing
 from errors import RequestError
 
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 LEGACY_METHODS = {
     "notes.get": "library.get",
     "notes.save": "library.save",
@@ -58,6 +58,8 @@ def initialize_database(database):
                 writing.initialize_article_types(database)
             if version < 10:
                 constraints.initialize(database)
+            if version < 11:
+                writing.initialize_preset_metadata(database)
                 database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             try:
                 attachments.recover_files(database)

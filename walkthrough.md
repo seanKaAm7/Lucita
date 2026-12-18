@@ -145,3 +145,13 @@ macOS arm64 앱에서 프리셋의 기본 글 유형을 바꾸고 복제했다. 
 `npm run package`, `npm run e2e` 6종, 별도 임시 macOS Keychain을 포함한 엔진 94개, Node 12개, 기록 도구 2개, Astro 3페이지 빌드를 통과했다. 실행용 캡처는 로컬 폴더로 분리하고 검수한 파일만 문서에 남겼다.
 
 [작성 조건 지정](docs/design-review/constraints/fixture-constraints-input-light.png) · [문단 반영 확인](docs/design-review/constraints/fixture-constraints-review-light.png) · [좁은 다크에서 재검토](docs/design-review/constraints/fixture-constraints-review-narrow-dark.png)
+
+## T00m~T04m · F26·F27 프리셋 재사용과 버전 복원
+
+보존한 v9와 v10 엔진으로 각각 만든 임시 DB를 v11 패키지에서 두 번 열었다. `tests/upgrade-constraints.py`로 원문, 문체, 초안, 사용량, 검수 이력과 과거 프리셋 버전의 보존을 대조했다. 재사용한 프리셋의 복사 범위, 이전 버전 복원, SQLite 외래 키와 무결성 검사도 통과했다.
+
+실제 arm64 앱에서 한글 조합 입력과 이름·설명 검색, 복사 대상 선택, 제외 문구 가리기와 오래된 요청 거절을 확인했다. 키보드로 버전 1을 새 버전 3으로 복원하고 기본 프리셋을 보관했을 때 기본 지정이 해제됐다. 기존 글의 연결은 재실행 후에도 이전 버전으로 유지됐다.
+
+Impeccable로 검수하면서 560px 다크 화면의 프리셋 이력 초점 표시가 다음 라벨에 닿는 것을 확인했다. 10px 간격과 회귀 검사를 추가하고 다시 패키징해 화면을 확인했다. 정적 진단은 0건이었다. 엔진 102개(임시 macOS Keychain 포함), Node 13개, 기록 도구 2개, `npm run package`, `npm run e2e` 7종과 Astro 샘플 3페이지 빌드가 통과했다. 개발 패키지는 서명하지 않았다. 모델 응답은 합성 데이터로 검증했고 실제 API와 공개 배포는 사용하지 않았다.
+
+[복사할 항목 확인](docs/design-review/presets/fixture-preset-reuse-light.png) · [좁은 다크에서 버전 비교](docs/design-review/presets/fixture-preset-history-narrow-dark.png)

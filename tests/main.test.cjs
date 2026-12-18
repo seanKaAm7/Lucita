@@ -174,6 +174,53 @@ test('원본 범위와 확인 요청의 중첩된 필드를 IPC와 엔진에서 
   assert.deepEqual((await handlers.get('library.get')({noteId:'legacy'})).text, text);
 });
 
+test('프리셋 이력과 재사용 경로는 허용한 필드만 받으며 고정 버전의 규칙을 가려서 복사한다', async t => {
+  const {registerWriting} = require('../desktop/main/writing-ipc.cjs');
+  const fixture = require('../contracts/fixtures/preset-reuse.json');
+  const dir = mkdtempSync(path.join(tmpdir(),'devlog-preset-ipc-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const engine = new Engine('python3', ['engine/main.py','--db',path.join(dir,'test.sqlite3')]);
+  t.after(() => engine.stop());
+  const handlers = new Map();
+  registerWriting((channel, handler) => handlers.set(channel,handler), engine);
+  const method = name => handlers.get('presets.' + name);
+  const noteId = 'legacy';
+  const {original, edited, oneOffType, privateText, preview, copy} = fixture;
+  const create = method('create');
+  assert.throws(() => create({...original,description:'가'.repeat(501)}), /INVALID_PARAMS/);
+  assert.throws(() => create({...original,createdAt:123}), /INVALID_PARAMS/);
+  const preset = await create(original);
+  const {id} = preset;
+  const request = await handlers.get('requests.save')({
+    noteId,expectedRevision:0,mustInclude:'직접 관찰한 사실',exclude:'확인하지 않은 경험',instructions:'이 글에만 적용',
+    presetId:id,presetVersion:1,articleType:oneOffType,constraints:[{id:'private',kind:'exclude',text:privateText,range:null}],
+  });
+  await method('edit')({...edited, id, expectedVersion:1});
+  const source = {noteId,expectedRevision:request.revision};
+  const reuse = method('saveFromWritingSettings');
+  for (const extra of [{includeRules:1}, {includeArticleType:null}, {noteId:''}, {rules:'교체할 내용'},
+      {instructions:'글별 요청'}, {constraints:[]}, {key:'fixture'}, {attachments:[]}, {text:'원본'}]) {
+    assert.throws(() => reuse({...source,...copy,...extra}), /INVALID_PARAMS/);
+  }
+  assert.throws(() => method('version')({id,version:0}), /INVALID_PARAMS/);
+  assert.throws(() => method('versions')({id,version:1}), /INVALID_PARAMS/);
+  assert.throws(() => method('restore')({id,version:1}), /INVALID_PARAMS/);
+  assert.deepEqual(await method('previewFromWritingSettings')(source), preview);
+  const saved = await reuse({...source,...copy});
+  assert.notEqual(saved.id, id);
+  assert.deepEqual({rules:saved.rules,articleType:saved.articleType}, preview);
+  assert.equal(saved.description, '');
+  assert.deepEqual((await method('versions')({id})).map(item => item.version), [2,1]);
+  const first = await method('version')({id,version:1});
+  assert.equal(first.description, original.description);
+  const restored = await method('restore')({id, expectedVersion:2, version:1});
+  assert.equal(restored.restoredFrom, 1);
+  assert.equal(restored.version, 3);
+  assert.equal(restored.rules, original.rules);
+  assert.deepEqual(await handlers.get('requests.get')({noteId}), request);
+  assert.deepEqual(await engine.request('ai.usage'), []);
+});
+
 test('파일 선택과 드롭이 동일한 바이트를 엔진으로 전달한다', async t => {
   const fs = require('node:fs');
   const {registerAttachments} = require('../desktop/main/attachment-ipc.cjs');

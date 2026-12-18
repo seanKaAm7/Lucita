@@ -1,100 +1,11 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { ARTICLE_TYPES, writing, type ArticleType, type Preset, type WritingRequest } from "./writing-bridge";
+import { ARTICLE_TYPES, writing, type Preset, type WritingRequest } from "./writing-bridge";
+import { PresetManager } from "./PresetManager";
+import { PresetReuseForm } from "./PresetReuseForm";
 import { WritingConstraintEditor, type ConstraintEdit } from "./WritingConstraintEditor";
 import { MAX_CONSTRAINT_TEXT, changedConstraintRanges, type ConstraintSelection, type WritingConstraint } from "./writing-constraints";
+import { presetDuplicateLabel, useLeaveGuard, writingErrorText as errorText } from "./writing-ui";
 import "./writing-settings.css";
-
-function useLeaveGuard(dirty: boolean, onBlocked: () => void) {
-  useEffect(() => {
-    if (!dirty) return;
-    function guard(event: Event) { event.preventDefault(); onBlocked(); }
-    window.addEventListener("devlog:before-note-change", guard);
-    window.addEventListener("beforeunload", guard);
-    return () => {
-      window.removeEventListener("devlog:before-note-change", guard);
-      window.removeEventListener("beforeunload", guard);
-    };
-  }, [dirty, onBlocked]);
-}
-
-function errorText(error: unknown) {
-  const message = String(error);
-  if (message.includes("CONSTRAINT_STALE")) return "메모가 바뀌었어요. 작성 조건에서 범위를 다시 지정해 주세요.";
-  if (message.includes("CONSTRAINT_CONFLICT")) return "포함할 내용과 제외할 내용이 겹쳐요. 작성 조건을 확인해 주세요.";
-  return /\bCONFLICT\b/.test(message)
-    ? "다른 창에서 변경했습니다. 입력한 내용을 따로 보관한 뒤 저장본을 다시 불러오세요."
-    : "저장소에 연결하지 못했습니다. 다시 시도해 주세요.";
-}
-
-function PresetManager({presets, reload}: {presets: Preset[]; reload: () => Promise<void>}) {
-  const [selection, select] = useState<Preset | null>(null);
-  const [name, setName] = useState("");
-  const [rules, setRules] = useState("");
-  const [articleType, setArticleType] = useState<ArticleType | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const edited = name !== (selection?.name ?? "") || rules !== (selection?.rules ?? "") ||
-    articleType !== (selection?.articleType ?? null);
-  const dirtyMessage = () => setMessage("프리셋을 저장하거나 변경 취소를 눌러 주세요.");
-  useLeaveGuard(edited || busy, dirtyMessage);
-  function show(preset: Preset | null) {
-    select(preset);
-    setName(preset?.name ?? "");
-    setRules(preset?.rules ?? "");
-    setArticleType(preset?.articleType ?? null);
-    setMessage("");
-  }
-  async function run(action: () => Promise<Preset | null>) {
-    setBusy(true); setMessage("");
-    try {
-      const next = await action();
-      show(next); await reload(); setMessage("프리셋을 저장했습니다.");
-    } catch (e) { setMessage(errorText(e)); await reload().catch(() => {}); }
-    finally { setBusy(false); }
-  }
-  const options = presets.map(p => <option key={p.id} value={p.id}>{p.name}{p.isDefault ? " · 기본" : ""}{p.archived ? " · 보관됨" : ""}</option>);
-  return <details className="preset-manager"><summary>프리셋 관리</summary>
-    <fieldset disabled={busy} onChangeCapture={() => setMessage("")}>
-      <div className="writing-field">
-        <div className="writing-field-label">
-          <label htmlFor="manage-preset">관리할 프리셋</label>
-          {selection && <span className="writing-field-note">버전 {selection.version}</span>}
-        </div>
-        <select id="manage-preset" value={selection?.id ?? ""} onChange={e => {
-        if (edited) return dirtyMessage();
-        show(presets.find(p => p.id === e.target.value) ?? null);
-      }}><option value="">새 프리셋</option>{options}</select></div>
-      <div className="writing-field-pair">
-        <div className="writing-field"><label htmlFor="preset-name">프리셋 이름</label><input id="preset-name" value={name} maxLength={80} onChange={e => setName(e.target.value)} /></div>
-        <div className="writing-field">
-          <label htmlFor="preset-article-type">기본 글 유형</label>
-          <select id="preset-article-type" value={articleType ?? ""} onChange={event => {
-            setArticleType(ARTICLE_TYPES.find(type => type === event.target.value) ?? null);
-          }}>
-            <option value="">자동 선택</option>
-            {ARTICLE_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
-          </select>
-        </div>
-      </div>
-      <div className="writing-field"><label htmlFor="preset-rules">작성 규칙</label><textarea id="preset-rules" rows={3} value={rules} onChange={e => setRules(e.target.value)} /></div>
-      {[...rules].length > 8000 && <p role="alert">작성 규칙은 8,000자까지 저장할 수 있습니다.</p>}
-      <div className="writing-actions">
-        <button disabled={!name.trim() || !edited || [...rules].length > 8000} onClick={() => void run(() => selection
-          ? writing.editPreset({id:selection.id,expectedVersion:selection.version,name,rules,articleType})
-          : writing.createPreset({name,rules,articleType}))}>프리셋 저장</button>
-        {edited && <button onClick={() => show(presets.find(p => p.id === selection?.id) ?? null)}>변경 취소</button>}
-        {selection && !edited && <>
-          <button onClick={() => void run(() => writing.createPreset({name:[...name].slice(0,75).join("") + " 복사본",rules,articleType}))}>복제</button>
-          {!selection.archived && <button onClick={() => void run(async () => {
-            await writing.defaultPreset({id:selection.isDefault ? null : selection.id});
-            return {...selection,isDefault:!selection.isDefault};
-          })}>{selection.isDefault ? "기본값 해제" : "기본값 지정"}</button>}
-          <button onClick={() => void run(() => writing.archivePreset({id:selection.id,archived:!selection.archived}))}>{selection.archived ? "보관 해제" : "보관"}</button>
-        </>}
-      </div>
-    </fieldset>{message && <p role="status">{message}</p>}
-  </details>;
-}
 
 export type WritingSettingsHandle = { addSelected: () => boolean; showConditions: () => void };
 
@@ -115,19 +26,26 @@ export default function WritingSettings({ noteId, noteText, readSelection, saveN
   const [conflict, setConflict] = useState(false);
   const [conditionEdit, setConditionEdit] = useState<ConstraintEdit | null>(null);
   const [conditionsOpen, setConditionsOpen] = useState(true);
+  const [reuseOpen, setReuseOpen] = useState(false);
   const panel = useRef<HTMLDetailsElement>(null);
+  const reuseButton = useRef<HTMLButtonElement>(null);
+  const requestPicker = useRef<HTMLSelectElement>(null);
   const requestSave = useRef(false);
   const conditions = draft?.constraints ?? [];
   const changedRanges = changedConstraintRanges(conditionEdit ? [...conditions.filter(item => item.id !== conditionEdit.item.id), conditionEdit.item] : conditions, noteText);
   const dirty = draft !== null && stored !== null &&
     ((["mustInclude","exclude","instructions","presetId","presetVersion","articleType"] as const).some(key => draft[key] !== stored[key]) ||
       JSON.stringify(draft.constraints) !== JSON.stringify(stored.constraints));
-  useLeaveGuard(dirty || busy || conditionEdit !== null, () => {
+  function showWriting() {
     if (panel.current) panel.current.open = true;
+  }
+  useLeaveGuard(dirty || busy || conditionEdit !== null || reuseOpen, () => {
+    showWriting();
     if (conditionEdit) {
       setConditionsOpen(true);
       setMessage("작성 조건 편집을 완료하거나 취소해 주세요.");
-    } else setMessage("이 메모의 작성 요청을 저장하거나 변경 취소를 눌러 주세요.");
+    } else setMessage(reuseOpen ? "새 프리셋 만들기를 완료하거나 닫아 주세요."
+      : "이 메모의 작성 요청을 저장하거나 변경 취소를 눌러 주세요.");
   });
   useImperativeHandle(ref, () => ({
     showConditions() {
@@ -139,7 +57,7 @@ export default function WritingSettings({ noteId, noteText, readSelection, saveN
       if (!selection) return false;
       if (panel.current) panel.current.open = true;
       setConditionsOpen(true);
-      if (!draft || requestSave.current || busy || conflict) {
+      if (!draft || requestSave.current || busy || conflict || reuseOpen) {
         setMessage("작성 요청의 저장 상태를 확인해 주세요.");
       } else if (conditionEdit) {
         setMessage("열려 있는 작성 조건을 완료하거나 취소해 주세요.");
@@ -191,6 +109,39 @@ export default function WritingSettings({ noteId, noteText, readSelection, saveN
     setConditionEdit(null);
     setMessage("");
   }
+  function applyPreset(preset: Preset | null) {
+    setDraft(current => current && {
+      ...current,
+      presetId: preset?.id ?? null,
+      presetVersion: preset?.version ?? null,
+      presetName: preset?.name ?? null,
+      presetRules: preset?.rules ?? null,
+      presetArticleType: preset?.articleType ?? null,
+    });
+  }
+  function openReuse() {
+    if (conditionEdit) {
+      setMessage("작성 조건 편집을 완료하거나 취소해 주세요.");
+      return;
+    }
+    if (dirty || conflict) {
+      setMessage(conflict ? "저장본을 다시 불러온 뒤 시도해 주세요." : "작성 요청을 먼저 저장해 주세요.");
+      return;
+    }
+    setMessage("");
+    setReuseOpen(true);
+  }
+  function closeReuse(focus: "opener" | "picker" = "opener") {
+    setReuseOpen(false);
+    requestAnimationFrame(() => (focus === "opener" ? reuseButton.current : requestPicker.current)?.focus());
+  }
+  function updatePreset(changed: Preset) {
+    setPresets(current => {
+      const rows = current.map(preset => preset.id === changed.id ? changed
+        : changed.isDefault && preset.isDefault ? { ...preset, isDefault: false } : preset);
+      return rows.some(preset => preset.id === changed.id) ? rows : [...rows, changed];
+    });
+  }
   const keyOf = (id: string | null, version: number | null) => id ? id + ":" + version : "";
   const key = draft ? keyOf(draft.presetId,draft.presetVersion) : "";
   const available = presets.filter(p => !p.archived);
@@ -198,24 +149,20 @@ export default function WritingSettings({ noteId, noteText, readSelection, saveN
   const tooLong = draft && [draft.mustInclude,draft.exclude,draft.instructions].some(s => [...s].length > 8000);
   return <details ref={panel} className="writing-settings">
     <summary>작성 요청{dirty ? " · 저장 전" : ""}</summary>
-    {draft && <fieldset disabled={busy} onChangeCapture={() => { if (!conflict) setMessage(""); }}>
+    {draft && <fieldset disabled={busy || reuseOpen} onChangeCapture={() => { if (!conflict) setMessage(""); }}>
       <div className="writing-field-pair">
         <div className="writing-field">
           <label htmlFor="request-preset">작성 프리셋</label>
-          <select id="request-preset" value={key} onChange={event => {
+          <select ref={requestPicker} id="request-preset" value={key} onChange={event => {
             const preset = available.find(item => keyOf(item.id,item.version) === event.target.value);
-            setDraft({
-              ...draft,
-              presetId: preset?.id ?? null,
-              presetVersion: preset?.version ?? null,
-              presetName: preset?.name ?? null,
-              presetRules: preset?.rules ?? null,
-              presetArticleType: preset?.articleType ?? null,
-            });
+            applyPreset(preset ?? null);
           }}>
             <option value="">프리셋 없음</option>
-            {pinnedOnly && <option value={key}>{draft.presetName} · v{draft.presetVersion} (고정됨)</option>}
-            {available.map(p => <option key={p.id} value={keyOf(p.id,p.version)}>{p.name} · v{p.version}</option>)}
+            {pinnedOnly && draft.presetId && <option value={key}>
+              {draft.presetName} · v{draft.presetVersion} (고정됨)
+              {presetDuplicateLabel({ id: draft.presetId, name: draft.presetName ?? "" }, presets)}
+            </option>}
+            {available.map(p => <option key={p.id} value={keyOf(p.id,p.version)}>{p.name} · v{p.version}{presetDuplicateLabel(p, presets)}</option>)}
           </select>
         </div>
         <div className="writing-field">
@@ -259,11 +206,24 @@ export default function WritingSettings({ noteId, noteText, readSelection, saveN
         {tooLong && <p role="alert">각 요청은 8,000자까지 저장할 수 있습니다.</p>}
         <button disabled={!dirty || !!tooLong || conflict || !!conditionEdit || changedRanges.size > 0} onClick={() => void save()}>작성 요청 저장</button>
         {dirty && <button disabled={!!conditionEdit} onClick={() => { setDraft(stored); setMessage(""); }}>변경 취소</button>}
+        <button type="button" ref={reuseButton} onClick={openReuse}>새 프리셋으로 저장</button>
       </div>
       {changedRanges.size > 0 && !conditionsOpen && <p className="panel-error">작성 조건을 열어 바뀐 메모 범위를 확인해 주세요.</p>}
     </fieldset>}
+    {reuseOpen && stored && <PresetReuseForm noteId={noteId} expectedRevision={stored.revision} onCreated={updatePreset}
+      onChoose={preset => {
+        applyPreset(preset);
+        setMessage("이 글에 새 프리셋을 선택했어요. 작성 요청을 저장하면 적용됩니다.");
+        closeReuse("picker");
+      }} onClose={() => closeReuse()}
+      onRefresh={() => { setReuseOpen(false); setAttempt(value => value + 1); }} />}
     {message && <p role="status">{message}</p>}
     {(loadFailed || (conflict && !dirty)) && <button disabled={busy} onClick={() => setAttempt(a => a + 1)}>저장본 다시 불러오기</button>}
-    {draft && <PresetManager presets={presets} reload={async () => setPresets(await writing.listPresets())}/>}
+    {draft && <PresetManager presets={presets} onChanged={updatePreset} showWriting={showWriting} disabled={busy || reuseOpen}
+      reload={async () => {
+        const rows = await writing.listPresets();
+        setPresets(rows);
+        return rows;
+      }} />}
   </details>;
 }

@@ -1,17 +1,25 @@
+from time import time
 from uuid import uuid4
 
 import constraints
+from ai_constraint_inputs import Exclusions
 from article_schema import ARTICLE_TYPES
 from errors import RequestError
 from library import MAX_SQLITE_INTEGER, get_note, is_revision, is_utf8_string
 
 
 MAX_TEXT_LENGTH = 8_000
+MAX_DESCRIPTION_LENGTH = 500
+MAX_SAFE_INTEGER = (1 << 53) - 1
 PRESERVE_ARTICLE_TYPE = object()
 PRESERVE_CONSTRAINTS = object()
+PRESERVE_DESCRIPTION = object()
+
+PRESET_VERSION_FIELDS = ("version", "name", "articleType", "createdAt", "restoredFrom")
 
 CURRENT_PRESETS = """
-    SELECT p.id, v.name, v.rules, v.version, p.archived, p.is_default, v.article_type
+    SELECT p.id, v.name, v.rules, v.version, p.archived, p.is_default, v.article_type,
+           v.description, v.created_at, v.restored_from
     FROM writing_presets AS p
     JOIN writing_preset_versions AS v ON v.preset_id = p.id AND v.version = (
         SELECT MAX(version) FROM writing_preset_versions WHERE preset_id = p.id
@@ -110,6 +118,21 @@ def initialize_article_types(database):
     """)
 
 
+def initialize_preset_metadata(database):
+    database.execute(f"""
+        ALTER TABLE writing_preset_versions ADD COLUMN description TEXT NOT NULL DEFAULT ''
+        CHECK (length(description) <= {MAX_DESCRIPTION_LENGTH})
+    """)
+    database.execute("""
+        ALTER TABLE writing_preset_versions ADD COLUMN created_at INTEGER
+        CHECK (created_at >= 0)
+    """)
+    database.execute("""
+        ALTER TABLE writing_preset_versions ADD COLUMN restored_from INTEGER
+        CHECK (restored_from >= 1 AND restored_from < version)
+    """)
+
+
 def init_request(database, note_id):
     default = database.execute("""
         SELECT p.id, MAX(v.version)
@@ -128,10 +151,11 @@ def init_request(database, note_id):
 
 
 def preset_result(row):
-    preset_id, name, rules, version, archived, is_default, article_type = row
+    preset_id, name, rules, version, archived, is_default, article_type, description, created_at, restored_from = row
     return {
         "id": preset_id, "name": name, "rules": rules, "version": version,
         "archived": bool(archived), "isDefault": bool(is_default), "articleType": article_type,
+        "description": description, "createdAt": created_at, "restoredFrom": restored_from,
     }
 
 
@@ -142,27 +166,68 @@ def get_preset(database, preset_id):
     return preset_result(row)
 
 
-def create_preset(database, name, rules, article_type=None):
+def create_preset(database, name, rules, article_type=None, *, description=""):
     preset_id = uuid4().hex
     database.execute("INSERT INTO writing_presets (id) VALUES (?)", (preset_id,))
-    insert_preset_version(database, preset_id, 1, name, rules, article_type)
+    insert_preset_version(database, preset_id, 1, name, rules, article_type, description)
     return get_preset(database, preset_id)
 
 
-def insert_preset_version(database, preset_id, version, name, rules, article_type):
+def insert_preset_version(database, preset_id, version, name, rules, article_type, description, *, restored_from=None):
     database.execute("""
-        INSERT INTO writing_preset_versions (preset_id, version, name, rules, article_type)
-        VALUES (?, ?, ?, ?, ?)
-    """, (preset_id, version, name, rules, article_type))
+        INSERT INTO writing_preset_versions
+            (preset_id, version, name, rules, article_type, description, created_at, restored_from)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (preset_id, version, name, rules, article_type, description, int(time()), restored_from))
 
 
-def edit_preset(database, preset_id, name, rules, expected_version, article_type=PRESERVE_ARTICLE_TYPE):
+def check_preset_version(database, preset_id, expected_version):
     current = get_preset(database, preset_id)
-    if current["version"] != expected_version or expected_version == MAX_SQLITE_INTEGER:
+    if current["version"] != expected_version or expected_version >= MAX_SAFE_INTEGER:
         raise RequestError("CONFLICT", "작성 프리셋의 저장 버전이 바뀌었습니다.")
+    return current
+
+
+def edit_preset(database, preset_id, name, rules, expected_version,
+                article_type=PRESERVE_ARTICLE_TYPE, *, description=PRESERVE_DESCRIPTION):
+    current = check_preset_version(database, preset_id, expected_version)
     if article_type is PRESERVE_ARTICLE_TYPE:
         article_type = current["articleType"]
-    insert_preset_version(database, preset_id, expected_version + 1, name, rules, article_type)
+    if description is PRESERVE_DESCRIPTION:
+        description = current["description"]
+    insert_preset_version(database, preset_id, expected_version + 1, name, rules, article_type, description)
+    return get_preset(database, preset_id)
+
+
+def list_preset_versions(database, preset_id):
+    rows = database.execute("""
+        SELECT version, name, article_type, created_at, restored_from
+        FROM writing_preset_versions WHERE preset_id = ? ORDER BY version DESC
+    """, (preset_id,)).fetchall()
+    if not rows:
+        raise RequestError("NOT_FOUND", "작성 프리셋을 찾을 수 없습니다.")
+    return [dict(zip(PRESET_VERSION_FIELDS, row)) for row in rows]
+
+
+def read_preset_version(database, preset_id, version):
+    row = database.execute("""
+        SELECT version, name, article_type, created_at, restored_from, preset_id, description, rules
+        FROM writing_preset_versions WHERE preset_id = ? AND version = ?
+    """, (preset_id, version)).fetchone()
+    if row is None:
+        raise RequestError("NOT_FOUND", "작성 프리셋 버전을 찾을 수 없습니다.")
+    return dict(zip((*PRESET_VERSION_FIELDS, "id", "description", "rules"), row))
+
+
+def restore_preset(database, preset_id, version, expected_version):
+    check_preset_version(database, preset_id, expected_version)
+    if version == expected_version:
+        raise RequestError("INVALID_PARAMS", "이전 프리셋 버전을 선택하세요.")
+    previous = read_preset_version(database, preset_id, version)
+    insert_preset_version(
+        database, preset_id, expected_version + 1,
+        previous["name"], previous["rules"], previous["articleType"], previous["description"], restored_from=version,
+    )
     return get_preset(database, preset_id)
 
 
@@ -279,6 +344,30 @@ def effective_article_type(request):
     return request["presetArticleType"] if article_type is None else article_type
 
 
+def preview_from_writing_settings(database, note_id, expected_revision):
+    request = get_request(database, note_id)
+    if request["revision"] != expected_revision:
+        raise RequestError("CONFLICT", "작성 요청의 저장 버전이 바뀌었습니다.")
+    try:
+        rules = Exclusions(request).mask(request["presetRules"] or "")
+    except RequestError as error:
+        if error.code != "CONSTRAINT_CONFLICT":
+            raise
+        rules = ""
+    if len(rules) > MAX_TEXT_LENGTH:
+        rules = ""
+    return {"rules": rules, "articleType": effective_article_type(request)}
+
+
+def save_from_writing_settings(database, note_id, expected_revision, name, include_rules, include_article_type):
+    if not (include_rules or include_article_type):
+        raise RequestError("INVALID_PARAMS", "새 프리셋으로 복사할 설정을 선택하세요.")
+    settings = preview_from_writing_settings(database, note_id, expected_revision)
+    rules = settings["rules"] if include_rules else ""
+    article_type = settings["articleType"] if include_article_type else None
+    return create_preset(database, name, rules, article_type)
+
+
 def valid_id(value):
     return is_utf8_string(value) and 1 <= len(value) <= 64
 
@@ -291,8 +380,24 @@ def valid_settings_text(value):
     return is_utf8_string(value) and len(value) <= MAX_TEXT_LENGTH
 
 
+def valid_description(value):
+    return is_utf8_string(value) and len(value) <= MAX_DESCRIPTION_LENGTH
+
+
+def valid_flag(value):
+    return type(value) is bool
+
+
+def valid_safe_revision(value):
+    return is_revision(value) and value <= MAX_SAFE_INTEGER
+
+
 def valid_version(value):
     return is_revision(value) and value >= 1
+
+
+def valid_safe_version(value):
+    return valid_safe_revision(value) and value >= 1
 
 
 def list_presets(database):
@@ -306,7 +411,17 @@ OPERATIONS = {
     "presets.edit": (edit_preset, {
         "id": valid_id, "name": valid_name, "rules": valid_settings_text, "expectedVersion": valid_version,
     }),
-    "presets.archive": (archive_preset, {"id": valid_id, "archived": lambda value: type(value) is bool}),
+    "presets.versions": (list_preset_versions, {"id": valid_id}),
+    "presets.version": (read_preset_version, {"id": valid_id, "version": valid_safe_version}),
+    "presets.restore": (restore_preset, {"id": valid_id, "version": valid_safe_version, "expectedVersion": valid_safe_version}),
+    "presets.previewFromWritingSettings": (preview_from_writing_settings, {
+        "noteId": valid_id, "expectedRevision": valid_safe_revision,
+    }),
+    "presets.saveFromWritingSettings": (save_from_writing_settings, {
+        "noteId": valid_id, "expectedRevision": valid_safe_revision, "name": valid_name,
+        "includeRules": valid_flag, "includeArticleType": valid_flag,
+    }),
+    "presets.archive": (archive_preset, {"id": valid_id, "archived": valid_flag}),
     "presets.default": (default_preset, {"id": lambda value: value is None or valid_id(value)}),
     "requests.get": (get_request, {"noteId": valid_id}),
     "requests.save": (save_request, {
@@ -319,6 +434,8 @@ OPERATIONS = {
         "noteId": valid_id, "noteRevision": is_revision, "requestRevision": is_revision,
     }),
 }
+
+READ_OPERATIONS = {"presets.list", "presets.versions", "presets.version", "presets.previewFromWritingSettings", "requests.get"}
 
 
 ARTICLE_TYPE_FIELDS = {
@@ -335,6 +452,8 @@ def invoke(database, method, params):
     optional_fields = {}
     if method in ARTICLE_TYPE_FIELDS:
         optional_fields["articleType"] = "article_type", lambda value: value is None or value in ARTICLE_TYPE_FIELDS[method]
+    if method in {"presets.create", "presets.edit"}:
+        optional_fields["description"] = "description", valid_description
     if method == "requests.save":
         optional_fields["constraints"] = "constraint_items", constraints.valid_items
     if not fields.keys() <= params.keys() <= fields.keys() | optional_fields.keys():
@@ -351,10 +470,7 @@ def invoke(database, method, params):
         raise RequestError("INVALID_PARAMS", "프리셋 ID와 버전을 함께 지정하세요.")
 
     arguments = [params[field] for field in fields]
-    if method == "presets.list" or method == "requests.get":
-        return handler(database, *arguments)
-
     # 다른 연결의 저장이 검증과 변경 사이에 끼어들지 않게 한다.
-    database.execute("BEGIN IMMEDIATE")
+    database.execute("BEGIN" if method in READ_OPERATIONS else "BEGIN IMMEDIATE")
     with database:
         return handler(database, *arguments, **options)
