@@ -141,6 +141,39 @@ test('앱과 엔진의 글 유형 선택지 및 선택 필드 허용 범위가 �
   assert.throws(() => save({...request, articleType:'TIL', extra:true}), /INVALID_PARAMS/);
 });
 
+test('원본 범위와 확인 요청의 중첩된 필드를 IPC와 엔진에서 검증한다', async t => {
+  const {registerWriting} = require('../desktop/main/writing-ipc.cjs');
+  const {text, constraints} = require('../contracts/fixtures/writing-constraints.json');
+  const dir = mkdtempSync(path.join(tmpdir(), 'devlog-constraints-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const engine = new Engine('python3', ['engine/main.py', '--db', path.join(dir, 'test.sqlite3')]);
+  t.after(() => engine.stop());
+  const handlers = new Map();
+  registerWriting((name, handler) => handlers.set(name, handler), engine);
+  const save = handlers.get('requests.save');
+  const review = handlers.get('drafts.reviewConstraint');
+  const request = {noteId:'legacy', expectedRevision:0, mustInclude:'', exclude:'', instructions:'',
+    presetId:null, presetVersion:null, constraints};
+  const literal = constraints[1];
+  for (const invalid of [
+    Array(33).fill(literal), [{...literal, extra:false}], [{...literal, text:'가'.repeat(8001)}],
+    [{...literal, kind:'unknown'}], [{...literal, range:{start:-1,end:8}}],
+    [{...literal, range:{start:0,end:9, extra:0}}], [{...literal, range:{start:true,end:10}}],
+    [{...literal, range:{start:0,end:100001}}], [null], null,
+  ]) assert.throws(() => save({...request, constraints:invalid}), /INVALID_PARAMS/);
+  const params = {id:'unknown', constraintId:'meaning', expectedRevision:1, expectedReviewRevision:0,
+    action:'confirm', blockId:'abc'};
+  for (const invalid of [{action:'skip'}, {blockId:''}, {expectedRevision:0}, {expectedReviewRevision:null},
+    {extra:1}]) assert.throws(() => review({...params,...invalid}), /INVALID_PARAMS/);
+  await assert.rejects(review(params), /NOT_FOUND/);
+  await handlers.get('library.save')({noteId:'legacy', expectedRevision:0, text});
+  assert.deepEqual((await save(request)).constraints, constraints);
+  const snapshot = await handlers.get('requests.snapshot')({noteId:'legacy', noteRevision:1, requestRevision:1});
+  assert.deepEqual(snapshot.constraints, constraints);
+  await assert.rejects(save({...request, expectedRevision:1, constraints:[literal,literal]}), /INVALID_PARAMS/);
+  assert.deepEqual((await handlers.get('library.get')({noteId:'legacy'})).text, text);
+});
+
 test('파일 선택과 드롭이 동일한 바이트를 엔진으로 전달한다', async t => {
   const fs = require('node:fs');
   const {registerAttachments} = require('../desktop/main/attachment-ipc.cjs');

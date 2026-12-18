@@ -133,3 +133,15 @@ macOS arm64 앱에서 프리셋의 기본 글 유형을 바꾸고 복제했다. 
 `npm run package`와 `npm run e2e` 5종, 임시 Keychain을 포함한 엔진 80개, Node 11개, 기록 도구 2개, Astro 3페이지 빌드를 통과했다. OpenAI와 Gemini는 합성 응답으로 글 유형 우선순위와 잘못된 응답의 재시도·사용량을 검증했다. 실제 계정은 사용하지 않았다.
 
 [프리셋 상속](docs/design-review/writing/fixture-article-type-light.png) · [글별 지정](docs/design-review/writing/fixture-article-type-narrow-dark.png) · [생성 당시 설정 라이트](docs/design-review/generation/fixture-writing-context-light.png) · [생성 당시 설정 다크](docs/design-review/generation/fixture-writing-context-dark.png)
+
+## T00l~T04l · F22 작성 조건과 반영 검수
+
+보존한 v9 패키지 엔진으로 합성 메모와 프리셋, 작성 요청을 만들고 이전 형식의 초안과 사용량을 구성했다. `python3 tests/upgrade-constraints.py .devlog-local/t00l-v9/engine-v9`로 v10에서 두 번 열어 CRLF 원문, 글별 조건, 프리셋의 고정 버전, 초안 이력, 개인 문체와 사용량을 비교했다. 새 검수 결과와 기존 작성 스냅샷이 별도로 보존됐고 SQLite 무결성 및 외래 키 검사도 통과했다.
+
+실제 arm64 앱과 합성 제공자를 연결한 복제본에서 한글 조합과 키보드 선택, 보조 평면 문자 뒤의 범위, 직접 입력·수정·삭제, 오래된 범위 거절을 확인했다. 원문과 제외 조건이 겹치면 API를 호출하지 않았다. 동일한 제외 문구를 메모·첨부·배치 요청·문체 예시·프리셋에 넣어 전송 전에 가려졌는지 대조했다. 제공자 응답은 합성 데이터였다.
+
+첫 패키지에서 제외 결과가 ‘반영됨’으로 표시돼 ‘제외됨’으로 고치고 블록 이동 문구를 다듬었다. 다시 빌드한 뒤 라이트와 560px 다크에서 연결된 블록으로의 포커스 이동, 확인·해제·취소, 재실행과 본문 편집 후 재판정을 확인했다. Impeccable 정적 진단은 0건이었다. 미리보기의 Markdown 모듈을 필요할 때 불러오도록 분리한 뒤 초기 자바스크립트가 503.22kB에서 339.37kB로 줄었다. 미리보기 진입과 편집 복귀 테스트도 통과했다.
+
+`npm run package`, `npm run e2e` 6종, 별도 임시 macOS Keychain을 포함한 엔진 94개, Node 12개, 기록 도구 2개, Astro 3페이지 빌드를 통과했다. 실행용 캡처는 로컬 폴더로 분리하고 검수한 파일만 문서에 남겼다.
+
+[작성 조건 지정](docs/design-review/constraints/fixture-constraints-input-light.png) · [문단 반영 확인](docs/design-review/constraints/fixture-constraints-review-light.png) · [좁은 다크에서 재검토](docs/design-review/constraints/fixture-constraints-review-narrow-dark.png)

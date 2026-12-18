@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+import constraints
 from article_schema import ARTICLE_TYPES
 from errors import RequestError
 from library import MAX_SQLITE_INTEGER, get_note, is_revision, is_utf8_string
@@ -7,6 +8,7 @@ from library import MAX_SQLITE_INTEGER, get_note, is_revision, is_utf8_string
 
 MAX_TEXT_LENGTH = 8_000
 PRESERVE_ARTICLE_TYPE = object()
+PRESERVE_CONSTRAINTS = object()
 
 CURRENT_PRESETS = """
     SELECT p.id, v.name, v.rules, v.version, p.archived, p.is_default, v.article_type
@@ -198,11 +200,12 @@ def get_request(database, note_id, revision=None):
         "instructions": instructions, "presetId": preset_id, "presetVersion": preset_version,
         "presetName": preset_name, "presetRules": preset_rules,
         "articleType": article_type, "presetArticleType": preset_article_type,
+        "constraints": constraints.get_items(database, note_id, revision),
     }
 
 
 def save_request(database, note_id, expected_revision, must_include, exclude, instructions, preset_id, preset_version,
-                 article_type=PRESERVE_ARTICLE_TYPE):
+                 article_type=PRESERVE_ARTICLE_TYPE, *, constraint_items=PRESERVE_CONSTRAINTS):
     current = get_request(database, note_id)
     if current["revision"] != expected_revision or expected_revision == MAX_SQLITE_INTEGER:
         raise RequestError("CONFLICT", "작성 요청의 저장 버전이 바뀌었습니다.")
@@ -215,12 +218,19 @@ def save_request(database, note_id, expected_revision, must_include, exclude, in
 
     if article_type is PRESERVE_ARTICLE_TYPE:
         article_type = current["articleType"]
+    if constraint_items is PRESERVE_CONSTRAINTS:
+        constraint_items = current["constraints"]
+    constraints.validate_request(
+        {"constraints": constraint_items, "mustInclude": must_include, "exclude": exclude},
+        get_note(database, note_id)["text"],
+    )
     revision = expected_revision + 1
     database.execute("""
         INSERT INTO writing_requests
             (note_id, revision, must_include, exclude, instructions, preset_id, preset_version, article_type)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     """, (note_id, revision, must_include, exclude, instructions, preset_id, preset_version, article_type))
+    constraints.save_items(database, note_id, revision, constraint_items)
     return get_request(database, note_id, revision)
 
 
@@ -322,10 +332,20 @@ def invoke(database, method, params):
     if method not in OPERATIONS:
         raise RequestError("METHOD_NOT_FOUND", "등록된 요청 메서드를 사용하세요.")
     handler, fields = OPERATIONS[method]
-    if method in ARTICLE_TYPE_FIELDS and "articleType" in params:
-        fields = {**fields, "articleType": lambda value: value is None or value in ARTICLE_TYPE_FIELDS[method]}
-    matched_fields = params.keys() == fields.keys()
-    if not matched_fields or not all(validate(params[field]) for field, validate in fields.items()):
+    optional_fields = {}
+    if method in ARTICLE_TYPE_FIELDS:
+        optional_fields["articleType"] = "article_type", lambda value: value is None or value in ARTICLE_TYPE_FIELDS[method]
+    if method == "requests.save":
+        optional_fields["constraints"] = "constraint_items", constraints.valid_items
+    if not fields.keys() <= params.keys() <= fields.keys() | optional_fields.keys():
+        raise RequestError("INVALID_PARAMS", "요청 매개변수를 확인하세요.")
+    options = {}
+    for key, (argument, validate) in optional_fields.items():
+        if key in params:
+            if not validate(params[key]):
+                raise RequestError("INVALID_PARAMS", "요청 매개변수를 확인하세요.")
+            options[argument] = params[key]
+    if not all(validate(params[field]) for field, validate in fields.items()):
         raise RequestError("INVALID_PARAMS", "요청 매개변수를 확인하세요.")
     if method == "requests.save" and (params["presetId"] is None) != (params["presetVersion"] is None):
         raise RequestError("INVALID_PARAMS", "프리셋 ID와 버전을 함께 지정하세요.")
@@ -337,4 +357,4 @@ def invoke(database, method, params):
     # 다른 연결의 저장이 검증과 변경 사이에 끼어들지 않게 한다.
     database.execute("BEGIN IMMEDIATE")
     with database:
-        return handler(database, *arguments)
+        return handler(database, *arguments, **options)

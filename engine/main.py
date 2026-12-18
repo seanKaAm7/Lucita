@@ -7,6 +7,7 @@ from pathlib import Path
 
 import ai_service
 import attachments
+import constraints
 import draft_history
 import drafts
 import library
@@ -15,7 +16,7 @@ import writing
 from errors import RequestError
 
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 LEGACY_METHODS = {
     "notes.get": "library.get",
     "notes.save": "library.save",
@@ -55,6 +56,8 @@ def initialize_database(database):
                 drafts.initialize_generation(database)
             if version < 9:
                 writing.initialize_article_types(database)
+            if version < 10:
+                constraints.initialize(database)
                 database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             try:
                 attachments.recover_files(database)

@@ -12,7 +12,9 @@ import { ThemeSettings } from "./ThemeSettings";
 import { useNote } from "./useNote";
 import { useTheme } from "./useTheme";
 import { VersionHistory } from "./VersionHistory";
-import WritingSettings from "./WritingSettings";
+import WritingSettings, { type WritingSettingsHandle } from "./WritingSettings";
+import { readConstraintSelection } from "./writing-constraints";
+import "./writing-constraints.css";
 import { writing } from "./writing-bridge";
 import "./styles.css";
 
@@ -299,6 +301,8 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
   const note = useNote(noteId, onStored, !draftPage && !settingsOpen);
   const attachments = useAttachments(noteId);
   const input = useRef<HTMLTextAreaElement>(null);
+  const writingSettings = useRef<WritingSettingsHandle>(null);
+  const [selectionHelp, setSelectionHelp] = useState(false);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const previewInFlight = useRef(false);
   const generationInFlight = useRef(false);
@@ -413,7 +417,10 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
       if (matchesEditor(stored)) setDraftPage({ id: result.draftId });
       else setDraftSaved(true);
     } catch (error) {
-      if (active.current) setViewError(aiErrorMessage(error, "AI 초안을 만들지 못했어요. 다시 시도해 주세요."));
+      if (active.current) {
+        if (/\bCONSTRAINT_(STALE|CONFLICT)\b/.test(String(error))) writingSettings.current?.showConditions();
+        setViewError(aiErrorMessage(error, "AI 초안을 만들지 못했어요. 다시 시도해 주세요."));
+      }
     } finally {
       generationInFlight.current = false;
       if (active.current) setGeneratingTarget(null);
@@ -468,8 +475,8 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
     if (attachmentLimitExceeded) generationDescription = "전송할 텍스트·코드 첨부의 합계를 8 MiB 이하로 줄여 주세요.";
     else if (!attachmentsReady) generationDescription = "첨부 목록을 확인한 뒤 초안을 만들 수 있어요.";
     else if (attachments.sendableCount) {
-      generationDescription = `저장한 메모와 작성 조건, 개인 문체 규칙과 예시, 본문·참고로 지정한 텍스트·코드 ${attachments.sendableCount}개를 ${target.label} · ${selection.model}에 전송합니다.`;
-    } else generationDescription = `저장한 메모와 작성 조건, 개인 문체 규칙과 예시를 ${target.label} · ${selection.model}에 전송합니다.`;
+      generationDescription = `제외 문구를 가린 메모, 작성 조건, 문체와 텍스트·코드 첨부 ${attachments.sendableCount}개를 ${target.label} · ${selection.model}에 전송합니다.`;
+    } else generationDescription = `제외 문구를 가린 메모, 작성 조건과 문체를 ${target.label} · ${selection.model}에 전송합니다.`;
   }
 
   return (
@@ -512,6 +519,7 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
           <textarea
             ref={input}
             aria-label="메모"
+            aria-describedby={selectionHelp ? "constraint-selection-help" : undefined}
             aria-keyshortcuts="Meta+S Control+S"
             placeholder="메모를 적거나 코드를 붙여넣으세요."
             value={note.text}
@@ -520,6 +528,7 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
             onChange={(event) => {
               note.update(event.currentTarget.value);
               if (viewError) setViewError("");
+              if (selectionHelp) setSelectionHelp(false);
             }}
             onCompositionStart={() => note.setComposition(true)}
             onCompositionEnd={(event) => {
@@ -536,8 +545,22 @@ function NoteEditor({ noteId, focusOnLoad, onStored, aiSettings, settingsOpen, r
               if (!generationInFlight.current) void attachments.addFiles(images);
             }}
           />
+          {hasNoteText && <div className="note-selection-actions">
+            <button type="button" className="retry" disabled={viewDisabled} onClick={() => {
+              if (note.isComposing.current) return;
+              const added = writingSettings.current?.addSelected();
+              setSelectionHelp(!added);
+              if (!added) input.current?.focus();
+            }}>선택한 메모에 조건 추가</button>
+            {selectionHelp && <p className="panel-status" role="status" id="constraint-selection-help">메모에서 문장이나 코드의 범위를 먼저 선택해 주세요.</p>}
+          </div>}
           <AttachmentsPanel attachments={attachments} locked={generating} />
-          <WritingSettings key={noteId} noteId={noteId} />
+          <WritingSettings key={noteId} ref={writingSettings} noteId={noteId} noteText={note.text}
+            readSelection={() => !note.isComposing.current && input.current ? readConstraintSelection(input.current) : null}
+            saveNote={async () => {
+              const saved = await note.save();
+              return !!saved && matchesEditor(saved);
+            }} />
         </section>
 
         {preview && (

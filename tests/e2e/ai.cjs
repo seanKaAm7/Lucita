@@ -1,19 +1,16 @@
-const { _electron } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { root, appBundle, launch, openWindow, prepareFixture, setTheme, captureWithoutOverflow: captureWindow } =
+  require('./ai-app-fixture.cjs');
 const { rules: styleRules, revisedRules, examples: styleExamples } = require('./style-fixture.json');
 const generationFixture = require('./generation-fixture.json');
 const presetFixture = generationFixture.writing;
 
-const root = path.resolve(__dirname, '../..');
-const appBundle = path.join(root, 'release/mac-arm64/DevLog Agent.app');
-const executable = 'Contents/MacOS/DevLog Agent';
-const engine = 'Contents/Resources/engine/devlog-engine';
-const shots = path.join(root, 'docs/design-review/ai');
-const styleShots = path.join(root, 'docs/design-review/style');
-const generationShots = path.join(root, 'docs/design-review/generation');
+const shots = path.join(root, '.devlog-local/e2e/ai');
+const styleShots = path.join(root, '.devlog-local/e2e/style');
+const generationShots = path.join(root, '.devlog-local/e2e/generation');
 const sourceNoteId = 'legacy';
 const sourceNote = '리스트 복사 실험\n바깥 리스트를 복사한 뒤 중첩 리스트를 바꿔 결과를 비교했다.';
 const originalParagraph = '저장한 초안에 중첩 리스트 비교 내용을 덧붙였다.';
@@ -43,25 +40,6 @@ const text = (page, value) => page.getByText(value, { exact: true });
 const draftEditor = (page) => page.getByRole('textbox', { name: 'AI 초안 Markdown 원문', exact: true });
 const savedDraftList = (page) => page.getByRole('list', { name: '저장된 초안 목록' });
 const articleType = (page) => page.getByRole('combobox', { name: '글 유형', exact: true });
-
-function launch(bundle, profile, fixture = false) {
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-    !['OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'DEVLOG_AI_E2E_ENGINE_SOURCE'].includes(name)));
-  return _electron.launch({
-    executablePath: path.join(bundle, executable),
-    args: [`--user-data-dir=${profile}`, '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'],
-    env: fixture ? { ...inherited, DEVLOG_AI_E2E_ENGINE_SOURCE: path.join(root, 'engine') } : inherited,
-    timeout: 30_000,
-  });
-}
-
-async function openWindow(app, profile) {
-  assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
-  assert.equal(await fs.realpath(await app.evaluate(({ app }) => app.getPath('userData'))), await fs.realpath(profile));
-  const page = await app.firstWindow();
-  page.setDefaultTimeout(10_000);
-  return page;
-}
 
 async function verifyPackagedIPC(directory) {
   const profile = path.join(directory, 'packaged-profile');
@@ -128,16 +106,7 @@ async function saveModel(page, model) {
   await text(page, '초안 생성에 사용할 모델을 저장했어요.').waitFor();
 }
 
-async function setTheme(page, mode) {
-  await page.getByLabel('외관', { exact: true }).selectOption(mode);
-  await page.waitForFunction((value) => getComputedStyle(document.documentElement).colorScheme === value, mode);
-}
-
-async function captureWithoutOverflow(page, filename, directory = shots) {
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-    `${filename}에서 문서가 창 너비를 넘습니다.`);
-  await page.screenshot({ path: path.join(directory, filename) });
-}
+const captureWithoutOverflow = (page, filename, directory = shots) => captureWindow(page, filename, directory);
 
 const styleField = (page) => page.getByRole('textbox', { name: '문체 규칙', exact: true });
 const exampleField = (page, number) => page.getByRole('textbox', { name: `문체 예시 ${number}`, exact: true });
@@ -338,8 +307,8 @@ async function verifyGenerationUI(app, page, draft, { mode, width, height }) {
 
 async function generate(page, label, model, withAttachments = false) {
   const disclosure = withAttachments
-    ? '저장한 메모와 작성 조건, 개인 문체 규칙과 예시, 본문·참고로 지정한 텍스트·코드 2개를'
-    : '저장한 메모와 작성 조건, 개인 문체 규칙과 예시를';
+    ? '제외 문구를 가린 메모, 작성 조건, 문체와 텍스트·코드 첨부 2개를'
+    : '제외 문구를 가린 메모, 작성 조건과 문체를';
   await text(page, `${disclosure} ${label} · ${model}에 전송합니다.`).waitFor();
   await button(page, 'AI 초안 만들기').click();
   await page.getByRole('heading', { name: 'AI 초안', exact: true }).waitFor();
@@ -398,12 +367,16 @@ async function selectDraftBlock(page, label) {
 }
 
 function assertDraftChange(before, after, markdown) {
-  const { blocks: originalBlocks, ...originalFields } = before;
-  const { blocks, ...fields } = after;
+  const { blocks: originalBlocks, constraintResults: originalConditions, ...originalFields } = before;
+  const { blocks, constraintResults, ...fields } = after;
   assert.ok(originalBlocks.length > 0);
   assert.deepEqual(fields, { ...originalFields, revision: before.revision + 1, markdown, updatedAt: after.updatedAt });
   assert.ok(after.updatedAt >= before.updatedAt);
   assert.equal(blocks.map(({ text }) => text).join(''), markdown);
+  assert.deepEqual(constraintResults, originalConditions.map((condition) => ({
+    ...condition,
+    blockIds: blocks.filter(({ text }) => text.includes(condition.text)).map(({ id }) => id),
+  })));
 }
 
 async function editStoredBlock(page, before) {
@@ -717,16 +690,11 @@ async function verifyDraftsAfterNoteSwitch(page, storedDraft) {
 }
 
 async function verifyOfflineUI(directory) {
-  const profile = path.join(directory, 'fixture-profile');
-  const bundle = path.join(directory, 'DevLog Agent.app');
-  await fs.cp(appBundle, bundle, { recursive: true, verbatimSymlinks: true });
-  const fixtureEngine = path.join(bundle, engine);
-  await fs.copyFile(path.join(__dirname, 'ai-engine-fixture.py'), fixtureEngine);
-  await fs.chmod(fixtureEngine, 0o700);
+  const { profile, launch: launchFixture } = await prepareFixture(directory);
   await fs.mkdir(shots, { recursive: true });
   await fs.mkdir(generationShots, { recursive: true });
 
-  let app = await launch(bundle, profile, true);
+  let app = await launchFixture();
   try {
     let page = await openWindow(app, profile);
     const editor = page.getByRole('textbox', { name: '메모', exact: true });
@@ -850,7 +818,7 @@ async function verifyOfflineUI(directory) {
     await saveModel(page, 'fixture-text');
 
     await app.close();
-    app = await launch(bundle, profile, true);
+    app = await launchFixture();
     page = await openWindow(app, profile);
     await assertOriginalNote(page);
     assert.equal((await listDrafts(page)).length, 2);
@@ -869,7 +837,7 @@ async function verifyOfflineUI(directory) {
     const { restored, restoredHistory, usage: restoredUsage } = await verifyHistoryRestore(app, page, lockedDraft, accepted);
 
     await app.close();
-    app = await launch(bundle, profile, true);
+    app = await launchFixture();
     page = await openWindow(app, profile);
     await openSavedDrafts(page);
     await chooseDraft(page, /OpenAI · fixture-text/);

@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '../..');
 const executablePath = path.join(root, 'release/mac-arm64/DevLog Agent.app/Contents/MacOS/DevLog Agent');
-const shots = path.join(root, 'docs/design-review/attachments');
+const shots = path.join(root, '.devlog-local/e2e/attachments');
 const noteId = 'legacy';
 const noteText = '합성 첨부 검수\n파일 가져오기 뒤에도 이 메모를 보존한다.';
 const picked = { name: '선택한 예제.txt', type: 'text/plain', bytes: Buffer.from('합성 텍스트 예제\n') };

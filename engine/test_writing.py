@@ -43,7 +43,7 @@ class WritingTests(unittest.TestCase):
         self.assertEqual(self.call("requests.get", noteId="legacy"), {
             "noteId": "legacy", "revision": 0, "mustInclude": "", "exclude": "", "instructions": "",
             "presetId": None, "presetVersion": None, "presetName": None, "presetRules": None,
-            "articleType": None, "presetArticleType": None,
+            "articleType": None, "presetArticleType": None, "constraints": [],
         })
         first = self.create_preset()
         second = self.create_preset("프로젝트 메모", "변경 사항을 먼저 적는다.")
@@ -95,7 +95,7 @@ class WritingTests(unittest.TestCase):
             "snapshotId": first["snapshotId"], **identity, "mustInclude": params["mustInclude"],
             "exclude": params["exclude"], "instructions": params["instructions"],
             "presetId": preset["id"], "presetVersion": 1, "presetName": preset["name"], "presetRules": preset["rules"],
-            "articleType": None, "presetArticleType": None,
+            "articleType": None, "presetArticleType": None, "constraints": [],
         })
         self.assertNotIn(source, first.values())
         self.call("presets.edit", id=preset["id"], name="새 이름", rules="새 규칙", expectedVersion=1)

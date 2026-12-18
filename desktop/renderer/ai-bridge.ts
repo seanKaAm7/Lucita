@@ -67,6 +67,9 @@ const failureMessages: Record<string, string> = {
   KEYCHAIN_UNAVAILABLE: "키체인에 연결하지 못했어요. 로그인 키체인을 확인해 주세요.",
   INVALID_PARAMS: "입력한 값과 저장된 모델 설정을 확인해 주세요.",
   CONFLICT: "메모, 작성 조건 또는 모델 설정이 바뀌었어요. 저장 상태를 확인하고 다시 시도해 주세요.",
+  CONSTRAINT_STALE: "메모가 바뀌었어요. 작성 조건에서 범위를 다시 지정해 주세요.",
+  CONSTRAINT_CONFLICT: "포함할 내용과 제외할 내용이 겹쳐요. 작성 조건을 확인해 주세요.",
+  EMPTY_NOTE: "전송할 메모나 텍스트 첨부가 없어요. 제외 조건과 첨부 용도를 확인해 주세요.",
   BLOCK_LOCKED: "이 블록은 고정되어 있어요. 고정을 해제한 뒤 AI 수정을 요청할 수 있어요.",
   BLOCK_UNSUPPORTED: "AI 수정은 제목과 문단 블록에 사용할 수 있어요.",
 };

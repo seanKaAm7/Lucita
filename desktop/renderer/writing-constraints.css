@@ -1,0 +1,93 @@
+.note-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-block-start: -14px;
+  font-size: 0.875rem;
+}
+
+.writing-conditions, .draft-constraint-review {
+  border-block-start: 1px solid var(--line);
+  min-inline-size: 0;
+  font-size: 0.875rem;
+}
+
+.draft-constraint-review > summary {
+  font-weight: 600;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.condition-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 10px;
+}
+
+.condition-list li {
+  border-block-start: 1px solid var(--line);
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+}
+
+.condition-list li:last-child { border-block-end: 1px solid var(--line); }
+
+.condition-row, .condition-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.condition-row { justify-content: space-between; align-items: start; }
+.condition-copy { min-inline-size: 0; flex: 1 1 17rem; }
+.condition-heading { align-items: baseline; }
+.condition-text {
+  margin: 5px 0 8px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.writing-conditions .condition-copy > .condition-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.writing-conditions .condition-form {
+  display: grid;
+  gap: 10px;
+  padding-block: 8px 12px;
+}
+
+.selected-condition-text {
+  padding: 10px 12px;
+  max-block-size: 11rem;
+  overflow: auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.condition-status { color: var(--secondary-ink); }
+.condition-status[data-state="fulfilled"] { color: var(--accent); }
+.condition-status:is([data-state="conflict"], [data-state="missing"]) { color: var(--error); }
+
+.condition-review-actions:not(:empty) {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 8px;
+}
+
+.condition-block-choice {
+  display: grid;
+  gap: 4px;
+  color: var(--secondary-ink);
+}
+
+.condition-block-choice select {
+  inline-size: 100%;
+  min-inline-size: 0;
+}

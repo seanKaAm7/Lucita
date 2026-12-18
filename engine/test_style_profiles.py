@@ -99,7 +99,7 @@ class StyleProfileTests(unittest.TestCase):
 
         main.initialize_database(self.db)
         self.assertEqual(self.call("get"), DEFAULT)
-        self.assertEqual(self.db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone(), prior)
+        self.assertEqual(self.db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone(), (*prior, 1))
         self.assertIsNone(drafts.get_draft(self.db, draft_id)["generation"])
         self.assertEqual(draft_history.list_versions(self.db, draft_id), prior_history)
         self.assertEqual(ai_service.usage(self.db), prior_usage)

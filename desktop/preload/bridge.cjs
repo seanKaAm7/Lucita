@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('devlog', {
     remove: params => ipcRenderer.invoke('attachments.remove', params),
   },
   drafts: {
+    reviewConstraint: params => ipcRenderer.invoke('drafts.reviewConstraint', params),
     versions: params => ipcRenderer.invoke('drafts.versions', params),
     version: params => ipcRenderer.invoke('drafts.version', params),
     restore: params => ipcRenderer.invoke('drafts.restore', params),

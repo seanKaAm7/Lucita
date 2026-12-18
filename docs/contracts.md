@@ -37,3 +37,7 @@ request = {noteId,revision,mustInclude,exclude,instructions,presetId,presetVersi
 프리셋과 작성 요청에 선택 필드 `articleType`을 추가한다. 프리셋의 `null`은 자동 선택이며 그 밖에는 계획서 4.2에 정의한 글 유형 아홉 가지를 쓴다. 복제 시 이름·규칙과 함께 기본 글 유형도 복사한다. 작성 요청의 `null`은 고정된 프리셋 설정을 따르고, `"auto"`는 이 글만 자동 선택한다. 구버전의 저장 요청에서 이 필드가 생략되면 현재 값을 보존한다. 새 메모의 기본값은 `null`이다. 요청 조회와 스냅샷에는 선택된 프리셋의 `presetArticleType`도 포함한다.
 
 생성 조건에는 확정된 유형이 있을 때만 `articleType`을 전달한다. 글별 지정이 프리셋보다 우선하며 지정값과 다른 유형의 응답은 형식 오류로 처리한다. 초안 조회·저장 결과의 `writingContext`는 생성 시점의 `articleType`, `presetArticleType`, `presetName`, `presetVersion`, `presetRules`, `styleVersion`을 반환한다. 이 값은 현재 편집 중인 메모의 설정과 독립적이다.
+
+## T00l · 원본 범위와 반영 확인
+
+작성 요청의 `constraints`, 저장된 초안의 `constraintResults`, `drafts.reviewConstraint`의 판정 및 전송 제외 처리는 [작성 조건 계약](constraint-contract.md)을 따른다. 스키마와 합성 예시는 각각 `contracts/schemas/writing.json`, `contracts/fixtures/writing-constraints.json`에 있다.

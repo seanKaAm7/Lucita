@@ -8,7 +8,6 @@ const os = require('node:os');
 const exe = path.resolve('release/mac-arm64/DevLog Agent.app/Contents/MacOS/DevLog Agent');
 const original = '이전 버전의 공부 기록\n참조와 복사 차이를 다시 살펴봤다.';
 const shots = path.resolve('.devlog-local/e2e/writing');
-const typeShots = path.resolve('docs/design-review/writing');
 const originalType = '기술 비교';
 const revisedType = '튜토리얼';
 const overrideType = '코드 분석';
@@ -22,7 +21,7 @@ async function captureArticleType(page, mode, filename) {
   await page.waitForFunction((value) => getComputedStyle(document.documentElement).colorScheme === value, mode);
   await requestType(page).scrollIntoViewIfNeeded();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.screenshot({path:path.join(typeShots,filename)});
+  await page.screenshot({path:path.join(shots,filename)});
 }
 
 async function seed(profile) {
@@ -49,7 +48,6 @@ async function run() {
   const launch = () => _electron.launch({executablePath:exe,args:['--user-data-dir='+dir],timeout:30000});
   try {
     await fs.mkdir(shots,{recursive:true});
-    await fs.mkdir(typeShots,{recursive:true});
     await seed(dir);
     app = await launch();
     assert.equal(await fs.realpath(await app.evaluate(({app}) => app.getPath('userData'))),await fs.realpath(dir));

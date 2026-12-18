@@ -2,6 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$comment": "단계 1 신규 IPC 요청. 기존 요청 계약은 request.json 참조.",
   "$defs": {
+  "sourceOffset": {"type":"integer","minimum":0,"maximum":100000},
+  "constraint": {
+    "type":"object","required":["id","kind","text","range"],"additionalProperties":false,
+    "properties":{
+      "id":{"$ref":"#/$defs/identifier"},
+      "kind":{"type":"string","maxLength":20,"enum":["must_include_meaning","preserve_verbatim","exclude"]},
+      "text":{"type":"string","minLength":1,"maxLength":8000},
+      "range":{"anyOf":[{"type":"null"},{"type":"object","required":["start","end"],"additionalProperties":false,
+        "properties":{"start":{"$ref":"#/$defs/sourceOffset"},"end":{"$ref":"#/$defs/sourceOffset"}}}]}
+    }
+  },
   "articleType": {"type":"string","enum":["TIL","CS 개념 정리","트러블슈팅","개발일지","코드 분석","기술 비교","기술 탐구","튜토리얼","회고/개인 견해"],"maxLength":32},
   "presetArticleType": {"anyOf":[{"$ref":"#/$defs/articleType"},{"type":"null"}]},
   "requestedArticleType": {"anyOf":[{"$ref":"#/$defs/presetArticleType"},{"type":"string","enum":["auto"],"maxLength":4}]},
@@ -81,7 +92,8 @@
     {"title":"archivePreset","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"presets.archive"},"params":{"type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"archived":{"$ref":"#/$defs/flag"}},"required":["id","archived"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
     {"title":"defaultPreset","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"presets.default"},"params":{"type":"object","properties":{"id":{"$ref":"#/$defs/optionalId"}},"required":["id"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
     {"title":"getRequest","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"requests.get"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"}},"required":["noteId"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
-    {"title":"saveRequest","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"requests.save"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"},"expectedRevision":{"$ref":"#/$defs/revision"},"mustInclude":{"$ref":"#/$defs/settingText"},"exclude":{"$ref":"#/$defs/settingText"},"instructions":{"$ref":"#/$defs/settingText"},"presetId":{"$ref":"#/$defs/optionalId"},"presetVersion":{"$ref":"#/$defs/optionalVersion"},"articleType":{"$ref":"#/$defs/requestedArticleType"}},"required":["noteId","expectedRevision","mustInclude","exclude","instructions","presetId","presetVersion"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"saveRequest","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"requests.save"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"},"expectedRevision":{"$ref":"#/$defs/revision"},"mustInclude":{"$ref":"#/$defs/settingText"},"exclude":{"$ref":"#/$defs/settingText"},"instructions":{"$ref":"#/$defs/settingText"},"presetId":{"$ref":"#/$defs/optionalId"},"presetVersion":{"$ref":"#/$defs/optionalVersion"},"articleType":{"$ref":"#/$defs/requestedArticleType"},"constraints":{"type":"array","maxItems":32,"items":{"$ref":"#/$defs/constraint"}}},"required":["noteId","expectedRevision","mustInclude","exclude","instructions","presetId","presetVersion"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
+    {"title":"drafts.reviewConstraint","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"drafts.reviewConstraint"},"params":{"type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"expectedRevision":{"$ref":"#/$defs/version"},"constraintId":{"$ref":"#/$defs/identifier"},"expectedReviewRevision":{"$ref":"#/$defs/revision"},"action":{"type":"string","maxLength":7,"enum":["confirm","waive","reset"]},"blockId":{"$ref":"#/$defs/optionalId"}},"required":["id","expectedRevision","constraintId","expectedReviewRevision","action","blockId"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
     {"title":"snapshotRequest","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"requests.snapshot"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"},"noteRevision":{"$ref":"#/$defs/revision"},"requestRevision":{"$ref":"#/$defs/revision"}},"required":["noteId","noteRevision","requestRevision"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
     {"title":"drafts.list","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"drafts.list"},"params":{"type":"object","properties":{"noteId":{"$ref":"#/$defs/identifier"}},"required":["noteId"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},
     {"title":"attachments.preview","type":"object","properties":{"id":{"$ref":"#/$defs/identifier"},"method":{"const":"attachments.preview"},"params":{"type":"object","properties":{"id":{"$ref":"#/$defs/identifier"}},"required":["id"],"additionalProperties":false}},"required":["id","method","params"],"additionalProperties":false},

@@ -1,0 +1,8 @@
+{
+  "text": "학습 𐐀\n값을 복사했다.\n비공개 문구",
+  "constraints": [
+    {"id":"meaning","kind":"must_include_meaning","text":"실행 결과와 예상의 차이를 설명한다.","range":null},
+    {"id":"literal","kind":"preserve_verbatim","text":"값을 복사했다.","range":{"start":5,"end":13}},
+    {"id":"private","kind":"exclude","text":"비공개 문구","range":{"start":14,"end":20}}
+  ]
+}

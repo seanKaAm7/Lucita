@@ -1,4 +1,5 @@
 import { $defs } from "../../contracts/schemas/writing.json";
+import type { WritingConstraint } from "./writing-constraints";
 
 export const ARTICLE_TYPES = $defs.articleType.enum;
 export type ArticleType = (typeof ARTICLE_TYPES)[number];
@@ -13,6 +14,7 @@ export type WritingRequest = {
   presetId: string | null; presetVersion: number | null; presetName: string | null; presetRules: string | null;
   articleType: ArticleTypeChoice;
   presetArticleType: ArticleType | null;
+  constraints: WritingConstraint[];
 };
 type SaveRequest = Omit<WritingRequest, "revision" | "presetName" | "presetRules" | "presetArticleType"> & {expectedRevision: number};
 type PresetSettings = Pick<Preset, "name" | "rules" | "articleType">;

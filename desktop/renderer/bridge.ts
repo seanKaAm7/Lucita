@@ -1,6 +1,7 @@
 import type { AIBridge, AISelection } from "./ai-bridge";
 import type { MarkdownBlock } from "./markdown-blocks";
 import type { ArticleType, ArticleTypeChoice } from "./writing-bridge";
+import type { ConstraintResult, ConstraintReviewAction } from "./writing-constraints";
 import type { AppearanceSave, AppearanceState } from "../shared/appearance.mjs";
 
 export type ThemeMode = "system" | "light" | "dark";
@@ -69,6 +70,7 @@ export interface StoredDraft extends DraftSummary {
   proposals: DraftProposal[];
   generation: DraftGeneration | null;
   writingContext: DraftWritingContext;
+  constraintResults: ConstraintResult[];
 }
 
 export interface StoredBlock extends MarkdownBlock {
@@ -99,6 +101,8 @@ export interface DraftProposal extends AISelection {
 }
 
 interface DraftBridge {
+  reviewConstraint(params: { id: string; expectedRevision: number; constraintId: string;
+    expectedReviewRevision: number; action: ConstraintReviewAction; blockId: string | null }): Promise<StoredDraft>;
   list(params: { noteId: string }): Promise<DraftSummary[]>;
   get(params: { id: string }): Promise<StoredDraft>;
   save(params: { id: string; expectedRevision: number; markdown: string }): Promise<StoredDraft>;

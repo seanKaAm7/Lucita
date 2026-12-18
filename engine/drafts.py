@@ -2,6 +2,8 @@ import json
 from time import time
 from uuid import uuid4
 
+import ai_constraint_inputs
+import constraints
 import draft_history
 import library
 import markdown_blocks
@@ -26,6 +28,7 @@ PARAMETER_KEYS = {
     "drafts.versions": {"id"},
     "drafts.version": {"id", "revision"},
     "drafts.restore": {"id", "revision", "expectedRevision"},
+    "drafts.reviewConstraint": {"id", "expectedRevision", "constraintId", "expectedReviewRevision", "action", "blockId"},
 }
 
 
@@ -139,13 +142,13 @@ def list_drafts(database, note_id):
 
 def get_draft(database, draft_id):
     row = database.execute(f"""
-        SELECT {METADATA_COLUMNS}, markdown, snapshot_id, metadata_json
+        SELECT {METADATA_COLUMNS}, markdown, snapshot_id, metadata_json, review_basis_revision
         FROM drafts LEFT JOIN draft_generation ON draft_generation.draft_id = drafts.id
         WHERE id = ?
     """, (draft_id,)).fetchone()
     if row is None:
         raise RequestError("NOT_FOUND", "초안을 찾을 수 없습니다.")
-    *fields, generation = row
+    *fields, generation, review_basis_revision = row
     draft = dict(zip((*METADATA_KEYS, "markdown", "snapshotId"), fields))
     draft["generation"] = json.loads(generation) if generation is not None else None
     request = writing.get_snapshot_request(database, draft["snapshotId"])
@@ -159,6 +162,7 @@ def get_draft(database, draft_id):
     draft["proposals"] = [dict(zip(PROPOSAL_FIELDS, proposal)) for proposal in database.execute(f"""
         SELECT {PROPOSAL_COLUMNS} FROM draft_proposals WHERE draft_id = ? AND status = 'pending' ORDER BY rowid DESC
     """, (draft_id,))]
+    draft["constraintResults"] = constraints.results(database, draft, request, review_basis_revision)
     return draft
 
 
@@ -170,8 +174,10 @@ def check_revision(draft, expected_revision):
 def update_draft(database, draft, markdown, reason, source_revision=None):
     timestamp = max(draft["updatedAt"], now_seconds())
     database.execute("""
-        UPDATE drafts SET markdown = ?, revision = revision + 1, updated_at = ? WHERE id = ?
-    """, (markdown, timestamp, draft["id"]))
+        UPDATE drafts
+        SET review_basis_revision = CASE WHEN markdown <> ? THEN revision + 1 ELSE review_basis_revision END,
+            markdown = ?, revision = revision + 1, updated_at = ? WHERE id = ?
+    """, (markdown, markdown, timestamp, draft["id"]))
     draft_history.record(database, draft["id"], reason, source_revision)
 
 
@@ -263,11 +269,12 @@ def accept_proposal(database, draft_id, proposal_id, expected_revision):
         check_revision(current, proposal["baseRevision"])
         if block["text"] != proposal["before"]:
             raise RequestError("CONFLICT", "선택한 블록의 내용이 바뀌었습니다.")
-        block["text"] = proposal["after"]
-        markdown = "".join(part["text"] for part in current["blocks"])
+        markdown = "".join(proposal["after"] if part["id"] == block["id"] else part["text"]
+                           for part in current["blocks"])
         if not valid_markdown(markdown):
             raise RequestError("INVALID_PARAMS", "초안은 최대 200000자까지 저장할 수 있습니다.")
-        database.execute("UPDATE draft_blocks SET text = ? WHERE id = ?", (block["text"], block["id"]))
+        ai_constraint_inputs.check_replacement(current, markdown)
+        database.execute("UPDATE draft_blocks SET text = ? WHERE id = ?", (proposal["after"], block["id"]))
         database.execute("UPDATE draft_proposals SET status = 'accepted' WHERE id = ?", (proposal_id,))
         update_draft(database, current, markdown, "accept")
         return get_draft(database, draft_id)
@@ -294,6 +301,15 @@ def restore_draft(database, draft_id, revision, expected_revision):
         return get_draft(database, draft_id)
 
 
+def review_constraint(database, draft_id, expected_revision, constraint_id, expected_review_revision, action, block_id):
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        draft = get_draft(database, draft_id)
+        check_revision(draft, expected_revision)
+        constraints.record_review(database, draft, constraint_id, expected_review_revision, action, block_id)
+        return get_draft(database, draft_id)
+
+
 def invoke(database, method, params):
     if method not in PARAMETER_KEYS:
         raise RequestError("METHOD_NOT_FOUND", "지원하지 않는 초안 기능입니다.")
@@ -316,7 +332,9 @@ def invoke(database, method, params):
             database.execute("BEGIN")
             return get_draft(database, identifier)
 
-    for key in ("blockId", "proposalId"):
+    for key in ("blockId", "proposalId", "constraintId"):
+        if key == "blockId" and method == "drafts.reviewConstraint" and params["blockId"] is None:
+            continue
         if key in params and not valid_id(params[key]):
             raise invalid_params
     if method == "drafts.reject":
@@ -325,6 +343,13 @@ def invoke(database, method, params):
     expected_revision = params["expectedRevision"]
     if not valid_revision(expected_revision):
         raise invalid_params
+    if method == "drafts.reviewConstraint":
+        action, review_revision = params["action"], params["expectedReviewRevision"]
+        if action not in ("confirm", "waive", "reset") or not library.is_revision(review_revision):
+            raise invalid_params
+        return review_constraint(
+            database, identifier, expected_revision, params["constraintId"], review_revision, action, params["blockId"]
+        )
     if method == "drafts.restore":
         return restore_draft(database, identifier, params["revision"], expected_revision)
     if method == "drafts.lock":

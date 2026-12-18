@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '../..');
 const executablePath = path.join(root, 'release/mac-arm64/DevLog Agent.app/Contents/MacOS/DevLog Agent');
-const shots = path.join(root, 'docs/design-review/appearance');
+const shots = path.join(root, '.devlog-local/e2e/appearance');
 const noteText = '외관 설정 합성 검수\n색을 전환해도 메모와 초안의 내용은 유지된다.';
 const markdown = '# 외관 설정 합성 초안\n\n테마 적용과 취소를 검수한다.\n';
 const unsaved = markdown + '\n저장하지 않은 합성 문장입니다.\n';

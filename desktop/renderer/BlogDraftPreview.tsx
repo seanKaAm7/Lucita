@@ -1,12 +1,11 @@
-import { Component, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Component, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ThemeMode } from "./bridge";
 import "../../blog-template/src/styles/article-prose.css";
 import "./blog-draft-preview.css";
 
 type LightOrDark = Exclude<ThemeMode, "system">;
 const PREVIEW_THEME_STORAGE = "devlog.blogPreviewTheme";
+const BlogMarkdown = lazy(() => import("./BlogMarkdown"));
 
 function initialPreviewTheme(): ThemeMode {
   try {
@@ -17,17 +16,6 @@ function initialPreviewTheme(): ThemeMode {
   }
   return "system";
 }
-
-const markdownElements: Components = {
-  a: ({ children }) => <span className="article-link">{children}</span>,
-  img: ({ alt }) => <span className="article-image-alt">이미지 · {alt || "대체 텍스트 없음"}</span>,
-  pre: ({ children }) => <pre tabIndex={0}>{children}</pre>,
-  table: ({ children }) => (
-    <div className="blog-preview-table" role="region" aria-label="표" tabIndex={0}>
-      <table>{children}</table>
-    </div>
-  ),
-};
 
 class BlogMarkdownBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -42,14 +30,6 @@ class BlogMarkdownBoundary extends Component<{ children: ReactNode }, { failed: 
       : this.props.children;
   }
 }
-
-const BlogMarkdown = memo(function BlogMarkdown({ markdown }: { markdown: string }) {
-  return (
-    <ReactMarkdown skipHtml urlTransform={() => ""} remarkPlugins={[remarkGfm]} components={markdownElements}>
-      {markdown}
-    </ReactMarkdown>
-  );
-});
 
 export function BlogDraftPreview({ markdown, overLimit }: { markdown: string; overLimit: boolean }) {
   const [theme, setTheme] = useState(initialPreviewTheme);
@@ -120,7 +100,9 @@ export function BlogDraftPreview({ markdown, overLimit }: { markdown: string; ov
               <p className="blog-preview-empty">초안에 내용을 입력하면 여기에 표시됩니다.</p>
             ) : (
               <BlogMarkdownBoundary>
-                <BlogMarkdown markdown={markdown} />
+                <Suspense fallback={<p className="panel-status" role="status">블로그 본문을 불러오는 중…</p>}>
+                  <BlogMarkdown markdown={markdown} />
+                </Suspense>
               </BlogMarkdownBoundary>
             )}
           </article>

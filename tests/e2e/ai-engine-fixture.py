@@ -127,13 +127,68 @@ def request_settings(instructions):
     return json.loads(next((line for line in instructions.splitlines() if line.startswith("{")), "{}"))
 
 
+class ConstraintProvider:
+    label = "OpenAI"
+    model = "fixture-constraints"
+
+    def __init__(self, fixture):
+        self.fixture = fixture
+
+    def list_models(self, key):
+        if key != fingerprint("devlog-e2e-constraints"):
+            raise RequestError("AI_AUTH", "합성 키 인증에 실패했습니다.")
+        return [self.model]
+
+    def generate_article(self, key, model, instructions, text):
+        fixture = self.fixture
+        excluded = fixture["excluded"]
+
+        def masked(value):
+            return value.replace(excluded, "[비공개]")
+
+        conditions = request_settings(instructions)
+        if (model not in self.list_models(key) or excluded in instructions or excluded in text
+                or conditions.get("constraints") != [
+                    {"kind": "must_include_meaning", "text": fixture["meaning"]},
+                    {"kind": "preserve_verbatim", "text": fixture["verbatim"]},
+                ]
+                or conditions.get("instructions") != masked(fixture["instructions"])
+                or conditions.get("styleRules") != masked(fixture["styleRules"])
+                or conditions.get("styleExamples") != [masked(fixture["styleExample"])]
+                or conditions.get("presetRules") != masked(fixture["presetRules"])):
+            raise RequestError("AI_INVALID_RESPONSE", "합성 작성 조건의 범위와 전송 전 가리기를 확인하세요.")
+
+        document = json.loads(text)
+        attachment = fixture["attachment"]
+        if (document.get("note") != masked(fixture["note"]) or document.get("attachments") != [{
+            "kind": "text", "purpose": "body",
+            "content": masked(attachment["content"]), "placementHint": masked(attachment["placementHint"]),
+        }]):
+            raise RequestError("AI_INVALID_RESPONSE", "합성 메모와 첨부에서 제외 문구를 가렸는지 확인하세요.")
+
+        result = {
+            "articleType": fixture["articleType"], "title": fixture["title"], "tags": ["복사"],
+            "markdown": "\n\n".join((f'# {fixture["title"]}', fixture["verbatim"], fixture["explanation"])),
+            "claims": [{
+                "text": fixture["verbatim"], "kind": "user_fact",
+                "source": "note", "quote": fixture["verbatim"],
+            }],
+        }
+        return {
+            "model": model, "markdown": json.dumps(result, ensure_ascii=False),
+            "inputTokens": 35, "outputTokens": 10, "totalTokens": 45,
+        }
+
+
 if __name__ == "__main__":
     source = os.getenv("DEVLOG_AI_E2E_ENGINE_SOURCE")
     if not source or len(sys.argv) != 3 or sys.argv[1] != "--db":
         sys.exit("AI 검수 엔진 실행 형식을 확인하세요.")
     db_path = Path(sys.argv[2]).resolve()
+    suite = db_path.parent.parent.name
+    constraints_suite = suite.startswith("devlog-constraints-e2e-")
     if (db_path.name != "devlog.sqlite3" or db_path.parent.name != "fixture-profile"
-            or not db_path.parent.parent.name.startswith("devlog-ai-e2e-")):
+            or not (constraints_suite or suite.startswith("devlog-ai-e2e-"))):
         sys.exit("AI 검수 엔진은 전용 프로필에서만 실행합니다.")
 
     sys.path.insert(0, source)
@@ -142,9 +197,14 @@ if __name__ == "__main__":
     from errors import RequestError
 
     fixture_dir = Path(source).parent / "tests/e2e"
+    ai_service.keychain = FixtureKeychain(db_path)
+    if constraints_suite:
+        fixture = json.loads((fixture_dir / "constraints-fixture.json").read_text(encoding="utf-8"))
+        ai_service.ai_providers.PROVIDERS = {"openai": ConstraintProvider(fixture)}
+        sys.exit(main.main())
+
     style = json.loads((fixture_dir / "style-fixture.json").read_text(encoding="utf-8"))
     generation = json.loads((fixture_dir / "generation-fixture.json").read_text(encoding="utf-8"))
-    ai_service.keychain = FixtureKeychain(db_path)
     ai_service.ai_providers.PROVIDERS = {
         "openai": FixtureProvider("OpenAI", {
             "devlog-e2e-openai-first": ["fixture-first"],

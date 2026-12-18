@@ -2,10 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { aiErrorMessage, providerLabel, type AIProvider, type AISelection } from "./ai-bridge";
 import { BlogDraftPreview } from "./BlogDraftPreview";
 import { isConflict, type DraftProposal, type DraftSummary, type StoredDraft } from "./bridge";
+import { DraftConstraintReview } from "./DraftConstraintReview";
 import { DraftGenerationDetails } from "./DraftGenerationDetails";
 import { DraftVersionHistory } from "./DraftVersionHistory";
 import { splitMarkdown, type MarkdownBlock } from "./markdown-blocks";
 import { ProposalReview } from "./ProposalReview";
+import type { ConstraintResult, ConstraintReviewAction } from "./writing-constraints";
 
 export const BEFORE_NOTE_CHANGE = "devlog:before-note-change";
 
@@ -30,7 +32,7 @@ const blockLabels: Record<MarkdownBlock["type"], string> = {
 };
 
 type EditableBlock = MarkdownBlock & { id: string | null; locked: boolean };
-type DraftAction = "load" | "save" | "lock" | "accept" | "reject" | "rewrite" | "restore";
+type DraftAction = "load" | "save" | "lock" | "accept" | "reject" | "rewrite" | "restore" | "review";
 
 interface DraftEditorPosition {
   workspaceTop: number;
@@ -164,6 +166,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   const restoreHistoryFocus = useRef(false);
   const blogPreviewButton = useRef<HTMLButtonElement>(null);
   const editorPosition = useRef<DraftEditorPosition | null>(null);
+  const focusBlock = useRef(false);
 
   const dirty = stored !== null && markdown !== stored.markdown;
   const tooLong = exceedsMarkdownLimit(markdown);
@@ -185,6 +188,13 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     proposalToFocus.current = null;
     proposalHeading.current.focus();
   }, [proposal?.id]);
+
+  useLayoutEffect(() => {
+    if (!focusBlock.current) return;
+    focusBlock.current = false;
+    input.current?.focus();
+    input.current?.setSelectionRange(0, 0);
+  });
 
   useLayoutEffect(() => {
     if (historyOpen || !restoreHistoryFocus.current || pending !== null) return;
@@ -271,6 +281,29 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     closeRewrite();
   }
 
+  function jumpToBlock(id: string) {
+    const draft = currentStored.current;
+    if (actionBlocked || !draft) return;
+    const index = draft.blocks.findIndex(block => block.id === id);
+    if (index < 0) return;
+    focusBlock.current = true;
+    setBlockView(draft.blocks, index);
+    closeRewrite();
+    setActiveProposalId(null);
+    if (draft.blocks === blocks && index === selectedBlock) {
+      focusBlock.current = false;
+      input.current?.focus();
+      input.current?.setSelectionRange(0, 0);
+    }
+  }
+
+  function reviewConstraint(item: ConstraintResult, action: ConstraintReviewAction, blockId: string | null) {
+    if (actionBlocked) return;
+    void changeDraft("review", base => window.devlog.drafts.reviewConstraint({
+      id, expectedRevision: base.revision, constraintId: item.id, expectedReviewRevision: item.reviewRevision, action, blockId,
+    }));
+  }
+
   async function load() {
     if (activeAction.current) return;
     activeAction.current = "load";
@@ -319,7 +352,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     }
   }
 
-  async function changeDraft(action: "lock" | "accept" | "reject" | "restore", change: (draft: StoredDraft) => Promise<StoredDraft>) {
+  async function changeDraft(action: "lock" | "accept" | "reject" | "restore" | "review", change: (draft: StoredDraft) => Promise<StoredDraft>) {
     const base = currentStored.current;
     if (!base || activeAction.current || (conflict && action !== "restore") || isComposing.current || currentMarkdown.current !== base.markdown) return false;
     activeAction.current = action;
@@ -328,13 +361,15 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     try {
       const result = await change(base);
       if (!mounted.current) return false;
-      reflectStored(result, true);
+      reflectStored(result, action !== "review");
       setConflict(false);
       return true;
     } catch (error) {
       if (!mounted.current) return false;
       if (isConflict(error)) setConflict(true);
-      else setMessage(aiErrorMessage(error, "초안 변경을 저장하지 못했어요. 다시 시도해 주세요."));
+      else setMessage(aiErrorMessage(error, action === "review"
+        ? "작성 조건 검토를 저장하지 못했어요. 다시 시도해 주세요."
+        : "초안 변경을 저장하지 못했어요. 다시 시도해 주세요."));
       return false;
     } finally {
       activeAction.current = null;
@@ -470,6 +505,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
 
   let status = "초안이 로컬에 저장됨";
   if (pending === "rewrite") status = "AI 수정안을 만드는 중…";
+  else if (pending === "review") status = "작성 조건 검토를 저장 중…";
   else if (pending && pending !== "load") status = "초안을 로컬에 저장 중…";
   else if (dirty) status = "저장되지 않은 초안 변경 사항";
 
@@ -501,6 +537,16 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
             </div>
           )}
           {stored?.generation && <DraftGenerationDetails generation={stored.generation} writingContext={stored.writingContext} />}
+          {stored?.constraintResults?.length ? <DraftConstraintReview
+            revision={stored.revision}
+            results={stored.constraintResults}
+            blocks={stored.blocks}
+            blockLabels={blockLabels}
+            disabled={actionBlocked}
+            dirty={dirty}
+            onJump={jumpToBlock}
+            onReview={reviewConstraint}
+          /> : null}
           {blocks && (
             <div className="history-controls">
               <label htmlFor="block-selection">편집할 블록</label>
@@ -542,7 +588,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
               aria-keyshortcuts="Meta+S Control+S"
               placeholder="Markdown으로 초안을 편집하세요."
               spellCheck={false}
-              readOnly={pending === "lock" || pending === "accept" || pending === "reject"}
+              readOnly={pending === "lock" || pending === "accept" || pending === "reject" || pending === "review"}
               value={blocks ? blocks[selectedBlock].text : markdown}
               onChange={(event) => updateEditor(event.currentTarget.value)}
               onCompositionStart={() => {

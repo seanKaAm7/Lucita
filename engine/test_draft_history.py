@@ -111,7 +111,7 @@ class DraftHistoryTests(unittest.TestCase):
         self.assertEqual(summaries, [summary])
         self.assertEqual(version, {**summary, "id": draft_id, "markdown": MARKDOWN, "blocks": blocks})
         self.assertEqual(earlier["code"], "NOT_FOUND")
-        self.assertEqual(self.db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone(), before)
+        self.assertEqual(self.db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone(), (*before, 1))
         self.assertEqual((current["generation"], current["blocks"]), (None, blocks))
         self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (main.SCHEMA_VERSION,))
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])

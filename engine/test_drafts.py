@@ -203,6 +203,9 @@ class DraftTests(unittest.TestCase):
         history = self.call("drafts.versions", id=draft_id)
         usage = self.call("ai.usage")
         with self.db:
+            self.db.execute("DROP TABLE draft_constraint_reviews")
+            self.db.execute("DROP TABLE writing_constraints")
+            self.db.execute("ALTER TABLE drafts DROP COLUMN review_basis_revision")
             self.db.execute("DROP TABLE draft_generation")
             self.db.execute("ALTER TABLE writing_requests DROP COLUMN article_type")
             self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN article_type")
