@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DraftVersion, DraftVersionSummary, StoredBlock } from "./bridge";
 import { MarkdownComparison } from "./MarkdownComparison";
+import { PresetChangeRecord } from "./PresetDraftApplication";
 
 interface DraftVersionHistoryProps {
   id: string;
@@ -46,6 +47,11 @@ function VersionComparison({ selected, current }: { selected: DraftVersion; curr
   const blocks = useMemo(() => ({ before: selected.blocks, after: current.blocks }), [selected.blocks, current.blocks]);
   return (
     <div className="draft-version-comparison">
+      {selected.presetChange && <PresetChangeRecord change={selected.presetChange} blocks={selected.blocks}
+        title={`선택 버전 ${selected.revision}의 프리셋 변경`} />}
+      {current.presetChange && current.revision !== selected.revision &&
+        <PresetChangeRecord change={current.presetChange} blocks={current.blocks}
+          title={`현재 버전 ${current.revision}의 프리셋 변경`} />}
       <MarkdownComparison
         before={selected.markdown}
         after={current.markdown}

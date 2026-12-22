@@ -1,0 +1,80 @@
+.draft-preset-application, .preset-change-record {
+  min-inline-size: 0;
+  border-block-start: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+
+.draft-preset-application > summary, .preset-change-record > summary {
+  padding: 9px 8px;
+  border-radius: var(--radius);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+:is(.draft-preset-application, .preset-change-record) > summary:hover { background: var(--quiet-hover); }
+:is(.draft-preset-application, .preset-change-record) > summary:focus-visible { outline-offset: -2px; }
+.draft-preset-application .panel-status { overflow-wrap: anywhere; }
+
+.draft-preset-application-body {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.draft-preset-application-body > label {
+  color: var(--secondary-ink);
+}
+
+.draft-preset-application-body select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.draft-preset-application-body .proposal-panel {
+  margin-block-start: 8px;
+  scroll-margin-block: 12px;
+}
+
+.draft-preset-application-body h2 {
+  margin: 0;
+  inline-size: fit-content;
+  font-size: 1rem;
+}
+
+.draft-preset-rules {
+  display: grid;
+  gap: 5px;
+  min-inline-size: 0;
+}
+
+.draft-preset-rules pre {
+  margin: 0;
+  padding: 10px 12px;
+  max-block-size: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  font: inherit;
+  line-height: 1.55;
+}
+
+.preset-change-metadata {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.preset-change-metadata dt {
+  color: var(--secondary-ink);
+}
+
+.preset-change-metadata dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

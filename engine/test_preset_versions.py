@@ -217,6 +217,7 @@ class PresetVersionTests(unittest.TestCase):
             self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN description")
             self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN created_at")
             self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN restored_from")
+            self.db.execute("DROP TABLE draft_preset_proposals")
             self.db.execute("PRAGMA user_version = 10")
         migrate = writing.initialize_preset_metadata
 
@@ -232,7 +233,7 @@ class PresetVersionTests(unittest.TestCase):
         self.assertEqual(columns, ["preset_id", "version", "name", "rules", "article_type"])
 
         main.initialize_database(self.db)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (11,))
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (main.SCHEMA_VERSION,))
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
         self.assertEqual(self.call("presets.list"), [{**second, "createdAt": None}])
         self.assertEqual(self.call("requests.get", noteId="legacy"), request)

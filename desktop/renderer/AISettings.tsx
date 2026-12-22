@@ -265,7 +265,7 @@ function UsageTable({ providers }: { providers: AIProvider[] | undefined }) {
       {rows?.length === 0 && <p className="panel-status">아직 완료된 AI 초안 또는 수정안 생성이 없습니다.</p>}
       {rows && rows.length > 0 && (
         <>
-          <p className="panel-status">성공한 초안과 수정안 생성 요청을 집계합니다. 누락은 토큰 값이 하나 이상 빠진 응답 수입니다.</p>
+          <p className="panel-status">초안과 수정안을 만들 때 받은 응답을 집계합니다. 채택하지 않은 제안과 형식 오류가 난 응답도 포함합니다. 누락은 토큰 값이 하나 이상 빠진 응답 수입니다.</p>
           <div className="ai-usage-scroll" tabIndex={0} role="region" aria-label="모델별 사용량 표">
             <table className="ai-usage-table" aria-labelledby="ai-usage-heading">
               <thead><tr>{["모델", "요청", "입력 토큰", "출력 토큰", "합계 토큰", "누락"].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>

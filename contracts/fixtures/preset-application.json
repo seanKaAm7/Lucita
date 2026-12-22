@@ -1,0 +1,28 @@
+{
+  "request": {
+    "id": "draft-1",
+    "expectedRevision": 3,
+    "requestRevision": 0,
+    "blockId": null,
+    "presetId": "practice",
+    "presetVersion": 2,
+    "provider": "openai",
+    "model": "fixture-model"
+  },
+  "proposal": {
+    "id": "change-1",
+    "baseRevision": 3,
+    "presetId": "practice",
+    "presetVersion": 2,
+    "presetName": "예시로 설명하기",
+    "presetRules": "관찰한 동작부터 쓴다.",
+    "articleType": "코드 분석",
+    "blockId": null,
+    "provider": "openai",
+    "model": "fixture-model",
+    "changes": [
+      {"blockId": "first", "before": "# 실습\n\n", "after": "# 배열을 복사하면 어떤 값이 바뀔까?\n\n"},
+      {"blockId": "last", "before": "원본은 유지됐다.", "after": "복사본을 바꿔도 원본은 유지됐다."}
+    ]
+  }
+}

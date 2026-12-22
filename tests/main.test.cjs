@@ -43,6 +43,79 @@ test('AI 호출 검증, 중복 생성 방지 및 실패 후 재시도', async ()
   assert.ok(workers.every(worker => worker.stopped));
 });
 
+test('프리셋 적용 범위와 고정 버전을 확인하고 생성·부분 수정과 겹친 호출을 막는다', async () => {
+  const {request, proposal} = require('../contracts/fixtures/preset-application.json');
+  const handlers = new Map();
+  const calls = [];
+  const stop = registerAI((channel, handler) => handlers.set(channel, handler), () => ({
+    request(method, params, timeout) {
+      const pending = Promise.withResolvers();
+      calls.push({method, params, timeout, pending});
+      return pending.promise;
+    },
+    stop() {},
+  }));
+  const apply = handlers.get('ai.applyPreset');
+  for (const field of Object.keys(request)) {
+    const incomplete = {...request};
+    delete incomplete[field];
+    await assert.rejects(apply(incomplete), /INVALID_PARAMS/);
+  }
+  for (const override of [
+    {id:''}, {expectedRevision:0}, {presetId:null}, {presetVersion:true}, {presetVersion:0},
+    {presetVersion:1.25}, {presetVersion:Number.MAX_SAFE_INTEGER+1}, {requestRevision:-1}, {requestRevision:true},
+    {blockId:''}, {blockId:false},
+    {blockId:['one']}, {presetRules:'별도 규칙'}, {markdown:'보내면 안 되는 본문'}, {provider:''}, {model:' '},
+  ]) await assert.rejects(apply({...request,...override}), /INVALID_PARAMS/);
+  assert.equal(calls.length, 0);
+  const {id, provider, model, expectedRevision} = request;
+  const single = {...request, blockId:'first'};
+  const all = apply(request);
+  await assert.rejects(apply(single), /AI_BUSY/);
+  await assert.rejects(handlers.get('ai.generate')({provider, model, noteId:'legacy', revision:1, requestRevision:0}), /AI_BUSY/);
+  await assert.rejects(handlers.get('ai.rewrite')({provider, model, id, expectedRevision, blockId:'first', instruction:'짧게'}), /AI_BUSY/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'ai.applyPreset');
+  assert.deepEqual(calls[0].params, request);
+  assert.ok(calls[0].timeout > 90000);
+  calls[0].pending.resolve(proposal);
+  assert.deepEqual(await all, proposal);
+  const block = apply(single);
+  assert.deepEqual(calls[1].params, single);
+  calls[1].pending.reject(new Error('NO_CHANGES'));
+  await assert.rejects(block, /NO_CHANGES/);
+  const retry = apply(single);
+  calls[2].pending.resolve({...proposal,blockId:'first',changes:proposal.changes.slice(0,1)});
+  assert.equal((await retry).changes.length, 1);
+  stop();
+});
+
+test('프리셋 수락·취소는 저장된 제안 ID로만 실행한다', () => {
+  const {registerWriting} = require('../desktop/main/writing-ipc.cjs');
+  const {request, proposal} = require('../contracts/fixtures/preset-application.json');
+  const handlers = new Map();
+  registerWriting((channel, handler) => handlers.set(channel, handler), {request: (method, params) => ({method, params})});
+  const rejectParams = {id:request.id, proposalId:proposal.id};
+  const {id, expectedRevision, presetId, presetVersion} = request;
+  const preview = handlers.get('drafts.previewPreset');
+  const previewParams = {id, expectedRevision, presetId, presetVersion};
+  assert.deepEqual(preview(previewParams), {method:'drafts.previewPreset',params:previewParams});
+  for (const override of [{id:''}, {presetId:null}, {presetVersion:0}, {model:'invalid'}, {expectedRevision:0}])
+    assert.throws(() => preview({...previewParams,...override}), /INVALID_PARAMS/);
+  const acceptParams = {...rejectParams, expectedRevision:proposal.baseRevision};
+  const accept = handlers.get('drafts.acceptPreset');
+  const reject = handlers.get('drafts.rejectPreset');
+  assert.deepEqual(accept(acceptParams), {method:'drafts.acceptPreset',params:acceptParams});
+  assert.deepEqual(reject(rejectParams), {method:'drafts.rejectPreset',params:rejectParams});
+  for (const override of [{id:''}, {proposalId:null}, {proposalId:'x'.repeat(65)}, {changes:proposal.changes}]) {
+    assert.throws(() => accept({...acceptParams,...override}), /INVALID_PARAMS/);
+    assert.throws(() => reject({...rejectParams,...override}), /INVALID_PARAMS/);
+  }
+  assert.throws(() => accept({...acceptParams,expectedRevision:0}), /INVALID_PARAMS/);
+  assert.throws(() => accept(rejectParams), /INVALID_PARAMS/);
+  assert.throws(() => reject(acceptParams), /INVALID_PARAMS/);
+});
+
 test('실제 stdio 엔진과 재실행 시 저장된 원본 재조회', async t => {
   const dir = mkdtempSync(path.join(tmpdir(), 'devlog-ipc-'));
   t.after(() => rmSync(dir, {recursive:true, force:true}));

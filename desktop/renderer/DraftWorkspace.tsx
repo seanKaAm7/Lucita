@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { aiErrorMessage, providerLabel, type AIProvider, type AISelection } from "./ai-bridge";
 import { BlogDraftPreview } from "./BlogDraftPreview";
-import { isConflict, type DraftProposal, type DraftSummary, type StoredDraft } from "./bridge";
+import { isConflict, type DraftProposal, type DraftSummary, type PresetProposal, type StoredDraft } from "./bridge";
 import { DraftConstraintReview } from "./DraftConstraintReview";
 import { DraftGenerationDetails } from "./DraftGenerationDetails";
 import { DraftVersionHistory } from "./DraftVersionHistory";
 import { splitMarkdown, type MarkdownBlock } from "./markdown-blocks";
 import { ProposalReview } from "./ProposalReview";
+import { canApplyPresetToBlock, PresetChangeRecord, PresetDraftApplication } from "./PresetDraftApplication";
+import type { Preset } from "./writing-bridge";
 import type { ConstraintResult, ConstraintReviewAction } from "./writing-constraints";
 
 export const BEFORE_NOTE_CHANGE = "devlog:before-note-change";
@@ -32,7 +34,8 @@ const blockLabels: Record<MarkdownBlock["type"], string> = {
 };
 
 type EditableBlock = MarkdownBlock & { id: string | null; locked: boolean };
-type DraftAction = "load" | "save" | "lock" | "accept" | "reject" | "rewrite" | "restore" | "review";
+type StoredDraftAction = "lock" | "accept" | "reject" | "restore" | "review" | "acceptPreset" | "rejectPreset";
+type DraftAction = StoredDraftAction | "load" | "save" | "rewrite" | "applyPreset";
 
 interface DraftEditorPosition {
   workspaceTop: number;
@@ -352,9 +355,10 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     }
   }
 
-  async function changeDraft(action: "lock" | "accept" | "reject" | "restore" | "review", change: (draft: StoredDraft) => Promise<StoredDraft>) {
+  async function changeDraft(action: StoredDraftAction, change: (draft: StoredDraft) => Promise<StoredDraft>) {
     const base = currentStored.current;
-    if (!base || activeAction.current || (conflict && action !== "restore") || isComposing.current || currentMarkdown.current !== base.markdown) return false;
+    if (!base || activeAction.current || (conflict && action !== "restore" && action !== "rejectPreset") ||
+        isComposing.current || isInstructionComposing.current || currentMarkdown.current !== base.markdown) return false;
     activeAction.current = action;
     setPending(action);
     setMessage("");
@@ -411,6 +415,55 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     void changeDraft(accept ? "accept" : "reject", (base) => accept
       ? window.devlog.drafts.accept({ id, proposalId: selected.id, expectedRevision: base.revision })
       : window.devlog.drafts.reject({ id, proposalId: selected.id }));
+  }
+
+  async function requestPresetApplication(preset: Preset, blockId: string | null, requestRevision: number) {
+    const base = currentStored.current;
+    const candidates = base?.blocks ?? [];
+    if (!base || !selection || !canUseAI || preset.archived || activeAction.current || conflict ||
+        isComposing.current || isInstructionComposing.current || currentMarkdown.current !== base.markdown) return null;
+    if (blockId ? !canApplyPresetToBlock(candidates.find(block => block.id === blockId))
+      : !candidates.some(canApplyPresetToBlock)) return null;
+    activeAction.current = "applyPreset";
+    setPending("applyPreset");
+    setMessage("");
+    try {
+      const result = await window.devlog.ai.applyPreset({
+        id, expectedRevision: base.revision, presetId: preset.id, presetVersion: preset.version, requestRevision, blockId, ...selection,
+      });
+      if (!mounted.current) return null;
+      if (result.baseRevision !== base.revision || result.presetId !== preset.id ||
+          result.presetVersion !== preset.version || result.blockId !== blockId) throw new Error("INVALID_PROPOSAL");
+      const others = (base.presetProposals ?? []).filter(proposal => proposal.id !== result.id);
+      reflectStored({ ...base, presetProposals: [result, ...others] }, false);
+      return result;
+    } catch (error) {
+      if (mounted.current) {
+        if (isConflict(error)) {
+          // 프리셋 갱신 충돌은 변경된 초안과 구분한다.
+          try {
+            const latest = await window.devlog.drafts.get({ id });
+            if (mounted.current) reflectStored(latest, currentMarkdown.current === base.markdown);
+          } catch {
+            if (mounted.current) setConflict(true);
+          }
+          if (mounted.current) setMessage("프리셋, 초안 또는 작성 조건이 바뀌었어요. 저장된 설정을 확인하고 다시 요청해 주세요.");
+        } else setMessage(aiErrorMessage(error, "프리셋 변경 제안을 받지 못했어요. 다시 시도해 주세요."));
+      }
+      return null;
+    } finally {
+      activeAction.current = null;
+      if (mounted.current) setPending(null);
+    }
+  }
+
+  async function resolvePresetApplication(proposal: PresetProposal, accept: boolean) {
+    if (accept && proposal.baseRevision !== stored?.revision) return false;
+    const resolved = await changeDraft(accept ? "acceptPreset" : "rejectPreset", base => accept
+      ? window.devlog.drafts.acceptPreset({ id, proposalId: proposal.id, expectedRevision: base.revision })
+      : window.devlog.drafts.rejectPreset({ id, proposalId: proposal.id }));
+    if (resolved) setMessage(accept ? "프리셋 변경을 초안에 저장했어요." : "프리셋 변경을 취소했어요.");
+    return resolved;
   }
 
   function canLeave() {
@@ -505,6 +558,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
 
   let status = "초안이 로컬에 저장됨";
   if (pending === "rewrite") status = "AI 수정안을 만드는 중…";
+  else if (pending === "applyPreset") status = "프리셋 변경 제안을 만드는 중…";
   else if (pending === "review") status = "작성 조건 검토를 저장 중…";
   else if (pending && pending !== "load") status = "초안을 로컬에 저장 중…";
   else if (dirty) status = "저장되지 않은 초안 변경 사항";
@@ -537,6 +591,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
             </div>
           )}
           {stored?.generation && <DraftGenerationDetails generation={stored.generation} writingContext={stored.writingContext} />}
+          {stored?.presetChange && <PresetChangeRecord change={stored.presetChange} blocks={stored.blocks} providers={providers} />}
           {stored?.constraintResults?.length ? <DraftConstraintReview
             revision={stored.revision}
             results={stored.constraintResults}
@@ -580,6 +635,10 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
               {supportedBlock && !canUseAI && <p className="panel-status block-note">AI 설정에서 API 키를 등록하고 모델을 선택하세요.</p>}
             </div>
           )}
+          {stored && <PresetDraftApplication draft={stored} blockId={block?.id ?? null}
+            dirty={dirty} busy={pending !== null || composing || instructionComposing}
+            disabled={actionBlocked} requesting={pending === "applyPreset"} providers={providers} selection={selection}
+            onRequest={requestPresetApplication} onResolve={resolvePresetApplication} />}
           {stored && (
             <textarea
               ref={input}
@@ -588,7 +647,8 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
               aria-keyshortcuts="Meta+S Control+S"
               placeholder="Markdown으로 초안을 편집하세요."
               spellCheck={false}
-              readOnly={pending === "lock" || pending === "accept" || pending === "reject" || pending === "review"}
+              readOnly={pending === "lock" || pending === "accept" || pending === "reject" || pending === "review" ||
+                pending === "applyPreset" || pending === "acceptPreset" || pending === "rejectPreset"}
               value={blocks ? blocks[selectedBlock].text : markdown}
               onChange={(event) => updateEditor(event.currentTarget.value)}
               onCompositionStart={() => {

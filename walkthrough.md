@@ -155,3 +155,13 @@ macOS arm64 앱에서 프리셋의 기본 글 유형을 바꾸고 복제했다. 
 Impeccable로 검수하면서 560px 다크 화면의 프리셋 이력 초점 표시가 다음 라벨에 닿는 것을 확인했다. 10px 간격과 회귀 검사를 추가하고 다시 패키징해 화면을 확인했다. 정적 진단은 0건이었다. 엔진 102개(임시 macOS Keychain 포함), Node 13개, 기록 도구 2개, `npm run package`, `npm run e2e` 7종과 Astro 샘플 3페이지 빌드가 통과했다. 개발 패키지는 서명하지 않았다. 모델 응답은 합성 데이터로 검증했고 실제 API와 공개 배포는 사용하지 않았다.
 
 [복사할 항목 확인](docs/design-review/presets/fixture-preset-reuse-light.png) · [좁은 다크에서 버전 비교](docs/design-review/presets/fixture-preset-history-narrow-dark.png)
+
+## T00n~T04n · F27 초안에 프리셋 적용
+
+실제 macOS arm64 패키지와 제공자 응답을 합성한 격리된 복제본을 사용했다. 한글 조합 입력과 키보드 포커스, Enter, Shift+Tab을 확인했다. macOS 기본 선택 메뉴는 자동화된 방향키로 값이 바뀌지 않아 직접 선택값을 지정하고 실제 변경 이벤트와 선택 결과를 검사했다. 선택 문단 요청을 취소하고 글 전체 변경안을 수락하기 전에 프리셋을 보관한 뒤 앱을 다시 열었다. 수락한 세 블록은 한 버전으로 기록됐고 고정 문단·코드·이미지·원문, 원본 메모와 생성 당시 설정은 유지됐다.
+
+첫 검수에서 선택한 프리셋의 기본 유형과 원문 규칙이 전송 미리보기에 보였다. 글별 유형과 제외 조건을 반영하는 함수를 미리보기와 실제 전송이 공유하도록 고쳤다. 미리보기 후 작성 조건이 바뀌면 키체인 접근 전에 중단한다. 비교 화면에서 제안 당시 규칙을 다시 볼 수 있게 하고 560px 다크 화면에서 비교 제목과 수락 버튼이 동시에 보이는지 확인했다. Impeccable 진단 0건과 실제 화면을 함께 검수했다.
+
+`npm run package`와 `npm run e2e` 8종, 임시 macOS Keychain 통합을 포함한 엔진 111개, Node 15개, 기록 도구 2개, Astro 3페이지 빌드가 통과했다. 초기의 기존 초안 이력 검사에서는 신규 필드가 누락돼 일반 수정에서 `presetChange`가 null임을 명시적으로 확인하도록 보완했다. `tests/upgrade-constraints.py`에서 보존한 v9·v10·v11 엔진별 임시 DB를 v12로 이전하고 재실행했다. 이전 수정안의 수락, 보호된 원문 수정 거절, 무결성과 외래 키를 검증했다. 앱은 개발용 미서명 패키지다. 실제 계정의 API를 호출하거나 공개 배포하지 않았다.
+
+[선택 문단 비교](docs/design-review/preset-application/fixture-preset-application-single-light.png) · [좁은 다크에서 글 전체 변경 검토](docs/design-review/preset-application/fixture-preset-application-whole-narrow-dark.png)

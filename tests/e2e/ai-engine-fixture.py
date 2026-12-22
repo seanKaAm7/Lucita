@@ -180,6 +180,89 @@ class ConstraintProvider:
         }
 
 
+class PresetApplicationProvider:
+    def __init__(self, provider, fixture):
+        self.provider = provider
+        self.fixture = fixture
+        self.label = {"openai": "OpenAI", "gemini": "Gemini"}[provider]
+        self.model = f"fixture-{provider}-preset"
+
+    def list_models(self, key):
+        if key != fingerprint(f"devlog-e2e-{self.provider}-preset"):
+            raise RequestError("AI_AUTH", "합성 키 인증에 실패했습니다.")
+        return [self.model]
+
+    def masked(self, value):
+        return value.replace(self.fixture["excluded"], "[비공개]")
+
+    def assert_request(self, key, model, instructions, text, conditions):
+        fixture = self.fixture
+        required = [{"kind": "must_include_meaning", "text": fixture["meaning"]},
+                    {"kind": "preserve_verbatim", "text": fixture["verbatim"]}]
+        if (model not in self.list_models(key) or fixture["excluded"] in instructions or fixture["excluded"] in text
+                or conditions.get("instructions") != self.masked(fixture["instructions"])
+                or conditions.get("styleRules") != self.masked(fixture["styleRules"])
+                or conditions.get("articleType") != fixture["articleType"]
+                or conditions.get("constraints") != required):
+            raise RequestError("AI_INVALID_RESPONSE", "합성 모델과 고정된 글별 작성 조건을 확인하세요.")
+
+    def generate_article(self, key, model, instructions, text):
+        fixture = self.fixture
+        conditions = request_settings(instructions)
+        self.assert_request(key, model, instructions, text, conditions)
+        if (self.provider != "openai" or text != self.masked(fixture["note"])
+                or conditions.get("presetRules") != fixture["original"]["rules"]
+                or conditions.get("styleExamples") != [fixture["styleExample"]]):
+            raise RequestError("AI_INVALID_RESPONSE", "최초 생성용 합성 입력을 확인하세요.")
+        markdown = "\n\n".join((f'# {fixture["title"]}', fixture["verbatim"], fixture["explanation"],
+                                fixture["locked"], fixture["code"], fixture["image"]))
+        return self.result({
+            "articleType": fixture["articleType"], "title": fixture["title"], "tags": ["참조"],
+            "markdown": markdown, "claims": [{
+                "text": fixture["verbatim"], "kind": "user_fact", "source": "note", "quote": fixture["verbatim"],
+            }],
+        })
+
+    def generate(self, key, model, instructions, text):
+        fixture = self.fixture
+        conditions = request_settings(instructions).get("request", {})
+        self.assert_request(key, model, instructions, text, conditions)
+        active = next((kind for kind in ("target", "invalid", "removeVerbatim", "noChanges")
+                       if self.masked(fixture[kind]["rules"]) == conditions.get("presetRules")), None)
+        if active is None or "styleExamples" in conditions or any(value in instructions or value in text for value in (
+            fixture["note"].splitlines()[0], fixture["styleExample"], fixture["original"]["rules"],
+            fixture["target"]["name"], fixture["target"]["description"], fixture["locked"],
+            fixture["code"], fixture["image"],
+        )):
+            raise RequestError("AI_INVALID_RESPONSE", "선택한 합성 프리셋과 전송 범위를 확인하세요.")
+        canonical = (("heading", f'# {fixture["title"]}'), ("paragraph", fixture["verbatim"]),
+                     ("paragraph", fixture["explanation"]))
+        if self.provider == "openai":
+            canonical = (canonical[2],)
+            updated = (fixture["single"],)
+        else:
+            whole = fixture["whole"]
+            updated = (f'# {whole["title"]}', whole["verbatimParagraph"], whole["explanation"])
+        expected = [{"index": index, "type": kind, "text": source}
+                    for index, (kind, source) in enumerate(canonical)]
+        if json.loads(text) != {"blocks": expected}:
+            raise RequestError("AI_INVALID_RESPONSE", "합성 블록의 순서, 형식과 전송 범위를 확인하세요.")
+        if active == "removeVerbatim":
+            updated = (updated[0], "원문을 생략한 합성 문장이다.", updated[2])
+        elif active == "noChanges":
+            updated = tuple(source for _, source in canonical)
+        response = [{"index": index, "text": source} for index, source in enumerate(updated)]
+        if active == "invalid":
+            response[1]["index"] = 0
+        return self.result({"blocks": response})
+
+    def result(self, payload):
+        return {
+            "model": self.model, "markdown": json.dumps(payload, ensure_ascii=False),
+            "inputTokens": 18, "outputTokens": 7, "totalTokens": 25,
+        }
+
+
 if __name__ == "__main__":
     source = os.getenv("DEVLOG_AI_E2E_ENGINE_SOURCE")
     if not source or len(sys.argv) != 3 or sys.argv[1] != "--db":
@@ -187,8 +270,9 @@ if __name__ == "__main__":
     db_path = Path(sys.argv[2]).resolve()
     suite = db_path.parent.parent.name
     constraints_suite = suite.startswith("devlog-constraints-e2e-")
+    preset_application_suite = suite.startswith("devlog-preset-application-e2e-")
     if (db_path.name != "devlog.sqlite3" or db_path.parent.name != "fixture-profile"
-            or not (constraints_suite or suite.startswith("devlog-ai-e2e-"))):
+            or not (constraints_suite or preset_application_suite or suite.startswith("devlog-ai-e2e-"))):
         sys.exit("AI 검수 엔진은 전용 프로필에서만 실행합니다.")
 
     sys.path.insert(0, source)
@@ -201,6 +285,12 @@ if __name__ == "__main__":
     if constraints_suite:
         fixture = json.loads((fixture_dir / "constraints-fixture.json").read_text(encoding="utf-8"))
         ai_service.ai_providers.PROVIDERS = {"openai": ConstraintProvider(fixture)}
+        sys.exit(main.main())
+    if preset_application_suite:
+        fixture = json.loads((fixture_dir / "preset-application-fixture.json").read_text(encoding="utf-8"))
+        ai_service.ai_providers.PROVIDERS = {
+            provider: PresetApplicationProvider(provider, fixture) for provider in ("openai", "gemini")
+        }
         sys.exit(main.main())
 
     style = json.loads((fixture_dir / "style-fixture.json").read_text(encoding="utf-8"))

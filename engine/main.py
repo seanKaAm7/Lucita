@@ -9,6 +9,7 @@ import ai_service
 import attachments
 import constraints
 import draft_history
+import draft_preset_changes
 import drafts
 import library
 import style_profiles
@@ -16,7 +17,7 @@ import writing
 from errors import RequestError
 
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 LEGACY_METHODS = {
     "notes.get": "library.get",
     "notes.save": "library.save",
@@ -60,6 +61,8 @@ def initialize_database(database):
                 constraints.initialize(database)
             if version < 11:
                 writing.initialize_preset_metadata(database)
+            if version < 12:
+                draft_preset_changes.initialize(database)
                 database.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             try:
                 attachments.recover_files(database)

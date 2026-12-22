@@ -5,6 +5,7 @@ from uuid import uuid4
 import ai_constraint_inputs
 import constraints
 import draft_history
+import draft_preset_changes
 import library
 import markdown_blocks
 import writing
@@ -25,6 +26,9 @@ PARAMETER_KEYS = {
     "drafts.lock": {"id", "blockId", "expectedRevision", "locked"},
     "drafts.accept": {"id", "proposalId", "expectedRevision"},
     "drafts.reject": {"id", "proposalId"},
+    "drafts.previewPreset": {"id", "expectedRevision", "presetId", "presetVersion"},
+    "drafts.acceptPreset": {"id", "proposalId", "expectedRevision"},
+    "drafts.rejectPreset": {"id", "proposalId"},
     "drafts.versions": {"id"},
     "drafts.version": {"id", "revision"},
     "drafts.restore": {"id", "revision", "expectedRevision"},
@@ -163,6 +167,8 @@ def get_draft(database, draft_id):
         SELECT {PROPOSAL_COLUMNS} FROM draft_proposals WHERE draft_id = ? AND status = 'pending' ORDER BY rowid DESC
     """, (draft_id,))]
     draft["constraintResults"] = constraints.results(database, draft, request, review_basis_revision)
+    draft["presetProposals"] = draft_preset_changes.list_pending(database, draft_id)
+    draft["presetChange"] = draft_preset_changes.accepted_change(database, draft_id, draft["revision"])
     return draft
 
 
@@ -288,6 +294,51 @@ def reject_proposal(database, draft_id, proposal_id):
         return get_draft(database, draft_id)
 
 
+def preview_preset(database, draft_id, expected_revision, preset_id, preset_version):
+    with database:
+        database.execute("BEGIN")
+        draft = get_draft(database, draft_id)
+        check_revision(draft, expected_revision)
+        preset = draft_preset_changes.active_preset(database, preset_id, preset_version)
+        preview, _, _ = draft_preset_changes.writing_settings(database, draft, preset)
+        return preview
+
+
+def accept_preset(database, draft_id, proposal_id, expected_revision):
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        draft = get_draft(database, draft_id)
+        check_revision(draft, expected_revision)
+        base_revision, changes, saved_reviews = draft_preset_changes.get_pending(database, draft_id, proposal_id)
+        check_revision(draft, base_revision)
+        if draft_preset_changes.reviews(draft) != saved_reviews:
+            raise RequestError("CONFLICT", "작성 조건의 확인 상태가 바뀌었습니다.")
+
+        frozen = writing.get_snapshot_request(database, draft["snapshotId"])
+        latest = writing.get_request(database, draft["noteId"])
+        exclusions = ai_constraint_inputs.Exclusions(frozen, latest)
+        markdown = draft_preset_changes.replacement(draft, changes, exclusions)
+        if not valid_markdown(markdown):
+            raise RequestError("INVALID_PARAMS", "초안은 최대 200000자까지 저장할 수 있습니다.")
+
+        database.executemany("UPDATE draft_blocks SET text = ? WHERE draft_id = ? AND id = ?", (
+            (change["after"], draft_id, change["blockId"]) for change in changes
+        ))
+        update_draft(database, draft, markdown, "accept")
+        database.execute("""
+            UPDATE draft_preset_proposals SET status = 'accepted', accepted_revision = ? WHERE id = ?
+        """, (base_revision + 1, proposal_id))
+        return get_draft(database, draft_id)
+
+
+def reject_preset(database, draft_id, proposal_id):
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        draft_preset_changes.get_pending(database, draft_id, proposal_id)
+        database.execute("UPDATE draft_preset_proposals SET status = 'rejected' WHERE id = ?", (proposal_id,))
+        return get_draft(database, draft_id)
+
+
 def restore_draft(database, draft_id, revision, expected_revision):
     with database:
         database.execute("BEGIN IMMEDIATE")
@@ -339,10 +390,17 @@ def invoke(database, method, params):
             raise invalid_params
     if method == "drafts.reject":
         return reject_proposal(database, identifier, params["proposalId"])
+    if method == "drafts.rejectPreset":
+        return reject_preset(database, identifier, params["proposalId"])
 
     expected_revision = params["expectedRevision"]
     if not valid_revision(expected_revision):
         raise invalid_params
+    if method == "drafts.previewPreset":
+        preset_id, preset_version = params["presetId"], params["presetVersion"]
+        if not valid_id(preset_id) or not valid_revision(preset_version):
+            raise invalid_params
+        return preview_preset(database, identifier, expected_revision, preset_id, preset_version)
     if method == "drafts.reviewConstraint":
         action, review_revision = params["action"], params["expectedReviewRevision"]
         if action not in ("confirm", "waive", "reset") or not library.is_revision(review_revision):
@@ -358,6 +416,8 @@ def invoke(database, method, params):
         return lock_block(database, identifier, params["blockId"], expected_revision, params["locked"])
     if method == "drafts.accept":
         return accept_proposal(database, identifier, params["proposalId"], expected_revision)
+    if method == "drafts.acceptPreset":
+        return accept_preset(database, identifier, params["proposalId"], expected_revision)
     if method == "drafts.saveBlock":
         if not valid_markdown(params["text"]):
             raise invalid_params

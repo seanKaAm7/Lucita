@@ -1,4 +1,4 @@
-import type { DraftGeneration, DraftProposal } from "./bridge";
+import type { DraftGeneration, DraftProposal, PresetProposal } from "./bridge";
 
 export type AIProviderId = string;
 
@@ -43,6 +43,8 @@ export interface AIBridge {
   usage(): Promise<AIUsage[]>;
   generate(params: AISelection & { noteId: string; revision: number; requestRevision: number }): Promise<AIDraft>;
   rewrite(params: AISelection & { id: string; blockId: string; expectedRevision: number; instruction: string }): Promise<DraftProposal>;
+  applyPreset(params: AISelection & { id: string; expectedRevision: number; presetId: string; presetVersion: number;
+    requestRevision: number; blockId: string | null }): Promise<PresetProposal>;
 }
 
 export function providerLabel(providers: AIProvider[] | undefined, id: AIProviderId) {
@@ -72,6 +74,7 @@ const failureMessages: Record<string, string> = {
   EMPTY_NOTE: "전송할 메모나 텍스트 첨부가 없어요. 제외 조건과 첨부 용도를 확인해 주세요.",
   BLOCK_LOCKED: "이 블록은 고정되어 있어요. 고정을 해제한 뒤 AI 수정을 요청할 수 있어요.",
   BLOCK_UNSUPPORTED: "AI 수정은 제목과 문단 블록에 사용할 수 있어요.",
+  NO_CHANGES: "프리셋을 적용한 결과 수정할 내용이 없어요.",
 };
 
 export function aiErrorMessage(error: unknown, fallback: string) {

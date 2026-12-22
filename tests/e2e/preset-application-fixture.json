@@ -1,0 +1,51 @@
+{
+  "note": "배열 복사 실습 원본\n같은 요소를 가리키는지 확인했다.\n합성 비공개 참조 문구",
+  "verbatim": "같은 요소를 가리키는지 확인했다.",
+  "meaning": "바깥 배열과 안쪽 배열의 참조를 구분한다.",
+  "excluded": "합성 비공개 참조 문구",
+  "instructions": "바깥 배열부터 설명한다. 합성 비공개 참조 문구",
+  "styleRules": "관찰한 순서대로 적는다. 합성 비공개 참조 문구",
+  "styleExample": "합성 문체 예시의 첫 문장이다.",
+  "articleType": "개발일지",
+  "title": "배열 참조를 비교한 날",
+  "locked": "고정한 합성 문단에는 결과를 기록했다.",
+  "code": "~~~js\nconst sample = [[1]];\n~~~",
+  "image": "![합성 비교 그림](./synthetic.png)",
+  "original": {
+    "name": "실습 원본 규칙",
+    "description": "합성 프리셋 설명",
+    "rules": "실습 날짜와 관찰을 순서대로 기록한다.",
+    "articleType": "TIL"
+  },
+  "target": {
+    "name": "간결한 배열 정리",
+    "description": "합성 비교용 프리셋 설명",
+    "rules": "관찰과 해석을 문장 두 개로 정리한다. 합성 비공개 참조 문구",
+    "articleType": "기술 비교"
+  },
+  "invalid": {
+    "name": "형식 오류 검증",
+    "description": "",
+    "rules": "합성 응답에서 블록 번호를 중복한다.",
+    "articleType": null
+  },
+  "removeVerbatim": {
+    "name": "원문 조건 검증",
+    "description": "",
+    "rules": "합성 응답에서 반드시 보존해야 할 문장을 삭제한다.",
+    "articleType": null
+  },
+  "noChanges": {
+    "name": "동일 응답 검증",
+    "description": "",
+    "rules": "합성 응답에서 모든 문장을 그대로 반환한다.",
+    "articleType": null
+  },
+  "explanation": "바깥 배열과 안쪽 배열의 참조를 구분한다. 안쪽 배열은 공유된다.",
+  "single": "바깥 배열을 복사한 뒤에도 안쪽 배열은 같은 대상을 가리킨다.",
+  "whole": {
+    "title": "배열 참조 공유 기록",
+    "verbatimParagraph": "같은 요소를 가리키는지 확인했다. 안쪽 배열의 값도 확인했다.",
+    "explanation": "바깥 배열과 안쪽 배열의 참조를 구분한다. 얕게 복사하면 안쪽 배열을 공유한다."
+  }
+}

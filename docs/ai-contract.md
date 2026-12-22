@@ -25,3 +25,7 @@ T00e의 `rewrite`는 선택 블록에 대한 제안을 만든다. 초안 생성�
 전체 글 생성 때 두 공식 어댑터는 `generate_article`로 공통 JSON 스키마를 전달한다. 추가 제공자는 `generate`만 구현해도 같은 JSON 응답 형식을 사용할 수 있다. 같은 모델이 구조화 형식을 지원하지 않는다고 명시적으로 거절하면 일반 생성 인터페이스로 JSON을 요청할 수 있다. 엔진은 한 작업에서 최대 두 차례 호출하며 생성 당시의 입력을 유지한다. 본문 블록 수정은 기존 Markdown 계약을 사용한다. [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) · [Gemini 구조화 출력](https://ai.google.dev/gemini-api/docs/structured-output)
 
 본문을 추출하기 전 패키지 엔진은 Pydantic으로 출력 형식을 검증하고 유형·길이·원본 인용을 확인한다. 유효한 본문을 저장하지 못했더라도 어댑터가 반환한 생성 응답의 사용량은 모델별 통계에 포함된다.
+
+## T00n · 프리셋 적용
+
+`ai.applyPreset`은 선택된 제공자의 공통 `generate`를 사용한다. 기본 생성과 문단 수정, 프리셋 적용 중 하나만 동시에 실행된다. [전송과 검증 규칙](preset-application-contract.md)에 따라 로컬에서 미리 본 요청 버전을 확인한다. 형식 오류, 변경 없음, 요청 중 수정 충돌도 제공자가 반환한 응답의 사용량은 한 번 기록한다. 키체인 조회나 전송 전에 거절한 요청은 집계하지 않는다.

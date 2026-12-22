@@ -16,6 +16,7 @@ import library
 import main
 import markdown_blocks
 import writing
+from errors import RequestError
 from test_main import ENGINE, insert_legacy_snapshot, request
 
 
@@ -188,13 +189,18 @@ class BlockRewriteTests(unittest.TestCase):
         current, adapter = self.seed()
         adapter.generate.return_value["markdown"] = "변경 문단\n\n원래 범위를 넘는 문단"
         self.assertEqual(self.rewrite(current)["code"], "AI_INVALID_RESPONSE")
-        self.assertEqual(self.call("ai.usage"), [])
+        usage = self.call("ai.usage")
+        self.assertEqual((usage[0]["requests"], usage[0]["totalTokens"]), (1, 5))
+        adapter.generate.side_effect = RequestError("AI_NETWORK", "합성 연결 오류")
+        self.assertEqual(self.rewrite(current)["code"], "AI_NETWORK")
+        self.assertEqual(self.call("ai.usage"), usage)
+        adapter.generate.side_effect = None
         adapter.generate.return_value = RESULT
         with self.db:
             self.db.execute("""CREATE TRIGGER reject_rewrite_usage AFTER INSERT ON ai_usage
                 BEGIN SELECT RAISE(FAIL, 'synthetic failure'); END""")
         self.assertEqual(self.rewrite(current)["code"], "INTERNAL_ERROR")
-        self.assertEqual(self.call("ai.usage"), [])
+        self.assertEqual(self.call("ai.usage"), usage)
         self.assertEqual(self.reopen(current["id"]), current)
 
 

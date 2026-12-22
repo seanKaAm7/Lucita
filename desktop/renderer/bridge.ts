@@ -68,6 +68,8 @@ export interface StoredDraft extends DraftSummary {
   snapshotId: string;
   blocks: StoredBlock[];
   proposals: DraftProposal[];
+  presetProposals: PresetProposal[];
+  presetChange: PresetChange | null;
   generation: DraftGeneration | null;
   writingContext: DraftWritingContext;
   constraintResults: ConstraintResult[];
@@ -89,6 +91,28 @@ export interface DraftVersion extends DraftVersionSummary {
   id: string;
   markdown: string;
   blocks: StoredBlock[];
+  presetChange: PresetChange | null;
+}
+
+export interface PresetChange extends AISelection {
+  presetId: string;
+  presetVersion: number;
+  presetName: string;
+  presetRules: string;
+  articleType: ArticleType | null;
+  blockId: string | null;
+}
+
+export interface PresetProposal extends PresetChange {
+  id: string;
+  baseRevision: number;
+  changes: { blockId: string; before: string; after: string }[];
+}
+
+export interface DraftPresetPreview {
+  presetRules: string;
+  articleType: ArticleType | null;
+  requestRevision: number;
 }
 
 export interface DraftProposal extends AISelection {
@@ -101,6 +125,7 @@ export interface DraftProposal extends AISelection {
 }
 
 interface DraftBridge {
+  previewPreset(params: { id: string; expectedRevision: number; presetId: string; presetVersion: number }): Promise<DraftPresetPreview>;
   reviewConstraint(params: { id: string; expectedRevision: number; constraintId: string;
     expectedReviewRevision: number; action: ConstraintReviewAction; blockId: string | null }): Promise<StoredDraft>;
   list(params: { noteId: string }): Promise<DraftSummary[]>;
@@ -110,6 +135,8 @@ interface DraftBridge {
   lock(params: { id: string; blockId: string; expectedRevision: number; locked: boolean }): Promise<StoredDraft>;
   accept(params: { id: string; proposalId: string; expectedRevision: number }): Promise<StoredDraft>;
   reject(params: { id: string; proposalId: string }): Promise<StoredDraft>;
+  acceptPreset(params: { id: string; proposalId: string; expectedRevision: number }): Promise<StoredDraft>;
+  rejectPreset(params: { id: string; proposalId: string }): Promise<StoredDraft>;
   versions(params: { id: string }): Promise<DraftVersionSummary[]>;
   version(params: { id: string; revision: number }): Promise<DraftVersion>;
   restore(params: { id: string; revision: number; expectedRevision: number }): Promise<StoredDraft>;

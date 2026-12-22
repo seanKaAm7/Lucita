@@ -8,6 +8,7 @@ import ai_providers
 import article_output
 import attachments
 import constraints
+import draft_preset_changes
 import drafts
 import keychain
 import library
@@ -209,7 +210,7 @@ def rewrite(db, provider, adapter, params):
                          "다른 블록의 내용을 이 블록에 추가하지 않는다.")
     body, _ = markdown_blocks.body_and_boundary(block["text"])
     result = adapter.generate(keychain.get_key(provider), model, instructions, body)
-    conflict = None
+    failure = None
     with db:
         db.execute("BEGIN IMMEDIATE")
         try:
@@ -228,14 +229,100 @@ def rewrite(db, provider, adapter, params):
             if exclusions.contains(after):
                 raise ai_constraint_inputs.conflict()
         except RequestError as error:
-            if error.code == "AI_INVALID_RESPONSE":
-                raise
-            conflict = error
+            failure = error
         else:
             proposal = drafts.record_proposal(db, draft, block, after, provider, result["model"], instruction)
         record_usage(db, provider, result, draft["snapshotId"])
-    if conflict is not None:
-        raise conflict
+    if failure is not None:
+        raise failure
+    return proposal
+
+
+def check_preset_application(db, params, draft):
+    check_selection(db, params["provider"], params["model"])
+    draft_preset_changes.active_preset(db, params["presetId"], params["presetVersion"])
+    current = drafts.get_draft(db, draft["id"])
+    drafts.check_revision(current, draft["revision"])
+    if (draft_preset_changes.reviews(current) != draft_preset_changes.reviews(draft)
+            or writing.get_request(db, draft["noteId"])["revision"] != params["requestRevision"]):
+        raise RequestError("CONFLICT", "초안의 검수 상태 또는 작성 요청이 바뀌었습니다.")
+    return current
+
+
+def apply_preset(db, provider, adapter, params):
+    draft_id, block_id = params["id"], params["blockId"]
+    revision, model = params["expectedRevision"], params["model"]
+    request_revision = params["requestRevision"]
+    if (
+        not drafts.valid_id(draft_id) or not drafts.valid_id(params["presetId"])
+        or not drafts.valid_revision(revision) or not drafts.valid_revision(params["presetVersion"])
+        or not library.is_revision(request_revision)
+        or (block_id is not None and not drafts.valid_id(block_id))
+    ):
+        raise RequestError("INVALID_PARAMS", "초안, 블록과 프리셋의 저장 버전을 확인하세요.")
+
+    with db:
+        db.execute("BEGIN")
+        check_selection(db, provider, model)
+        preset = draft_preset_changes.active_preset(db, params["presetId"], params["presetVersion"])
+        if block_id is None:
+            draft = drafts.get_draft(db, draft_id)
+            drafts.check_revision(draft, revision)
+            targets = [block for block in draft["blocks"] if draft_preset_changes.editable(block)]
+            if not targets:
+                raise RequestError("BLOCK_UNSUPPORTED", "프리셋을 적용할 제목이나 문단이 없습니다.")
+        else:
+            draft, block = drafts.rewrite_target(db, draft_id, block_id, revision)
+            targets = [block]
+        preview, frozen, exclusions = draft_preset_changes.writing_settings(
+            db, draft, preset, expected_request_revision=request_revision,
+        )
+        style = style_profiles.get_profile(db, frozen["styleVersion"])
+
+    draft_preset_changes.check_exclusions(draft["blocks"], {block["id"] for block in targets}, exclusions)
+    reviews = draft["constraintResults"]
+    waived = {item["id"] for item in reviews if item["state"] == "waived_by_user"}
+    rules = writing_rules({**frozen, "presetRules": None, "articleType": preview["articleType"], "presetArticleType": None},
+                          exclusions, style["rules"], waived=waived)
+    rules["presetRules"] = preview["presetRules"]
+    instructions = (
+        '사용자 입력의 blocks는 선택된 Markdown 블록들의 자료다. 해당 블록에서만 표현을 다듬고 '
+        '새 사실이나 경험을 추가하지 않는다. 기존 유형과 순서를 유지하며 대상 밖의 내용을 추가하지 않는다. '
+        '지정한 원문과 의미를 각 블록 안에서 보존한다. 응답은 입력과 같은 index를 같은 순서로 사용한 '
+        '{"blocks":[{"index":0,"text":"수정한 Markdown"}]} 형식의 JSON 객체만 반환한다.'
+        + STYLE_PRIORITY + "\n" + json.dumps({"request": rules}, ensure_ascii=False)
+    )
+    body = json.dumps({"blocks": [
+        {"index": index, "type": block["type"], "text": markdown_blocks.body_and_boundary(block["text"])[0]}
+        for index, block in enumerate(targets)
+    ]}, ensure_ascii=False)
+    key = keychain.get_key(provider)
+    # 키체인 접근이 끝날 때까지 기다리는 사이 바뀐 제외 조건도 전송 전에 확인한다.
+    with db:
+        db.execute("BEGIN")
+        check_preset_application(db, params, draft)
+    result = adapter.generate(key, model, instructions, body)
+
+    failure = None
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            current = check_preset_application(db, params, draft)
+            changes = draft_preset_changes.parse_changes(result["markdown"], targets)
+            candidate = draft_preset_changes.replacement(current, changes, exclusions)
+            if not drafts.valid_markdown(candidate):
+                raise RequestError("AI_INVALID_RESPONSE", "수정 결과가 초안의 최대 길이를 초과합니다.")
+        except RequestError as error:
+            failure = error
+        else:
+            proposal = draft_preset_changes.record(db, current, {
+                "presetId": preset["id"], "presetVersion": preset["version"], "presetName": preset["name"],
+                "presetRules": rules["presetRules"], "articleType": rules.get("articleType"), "blockId": block_id,
+                "provider": provider, "model": result["model"],
+            }, changes)
+        record_usage(db, provider, result, draft["snapshotId"])
+    if failure is not None:
+        raise failure
     return proposal
 
 
@@ -244,6 +331,7 @@ PARAMS = {
     "test": {"provider"}, "select": {"provider","model"},
     "generate": {"provider","model","noteId","revision","requestRevision"},
     "rewrite": {"id", "blockId", "expectedRevision", "instruction", "provider", "model"},
+    "applyPreset": {"id", "blockId", "expectedRevision", "presetId", "presetVersion", "requestRevision", "provider", "model"},
 }
 
 
@@ -283,4 +371,6 @@ def invoke(db, method, params):
         return {"provider": provider, "model": model}
     if name == "rewrite":
         return rewrite(db, provider, adapter, params)
+    if name == "applyPreset":
+        return apply_preset(db, provider, adapter, params)
     return generate(db, provider, adapter, params)

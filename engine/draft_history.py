@@ -1,3 +1,4 @@
+import draft_preset_changes
 import library
 from errors import RequestError
 
@@ -87,4 +88,5 @@ def get_version(database, draft_id, revision):
         SELECT block_id, type, text, locked FROM draft_version_blocks
         WHERE draft_id = ? AND revision = ? ORDER BY position
     """, (draft_id, revision)))
+    version["presetChange"] = draft_preset_changes.accepted_change(database, draft_id, revision)
     return version

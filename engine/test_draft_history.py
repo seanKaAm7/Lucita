@@ -109,7 +109,7 @@ class DraftHistoryTests(unittest.TestCase):
         )
         summary = {"revision": 7, "createdAt": 25, "reason": "baseline", "sourceRevision": None}
         self.assertEqual(summaries, [summary])
-        self.assertEqual(version, {**summary, "id": draft_id, "markdown": MARKDOWN, "blocks": blocks})
+        self.assertEqual(version, {**summary, "id": draft_id, "markdown": MARKDOWN, "blocks": blocks, "presetChange": None})
         self.assertEqual(earlier["code"], "NOT_FOUND")
         self.assertEqual(self.db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone(), (*before, 1))
         self.assertEqual((current["generation"], current["blocks"]), (None, blocks))
@@ -156,6 +156,7 @@ class DraftHistoryTests(unittest.TestCase):
             self.assertEqual(version, {
                 "id": draft_id, "revision": index, "createdAt": snapshot["updatedAt"], "reason": reason,
                 "sourceRevision": 2 if reason == "restore" else None, "markdown": snapshot["markdown"], "blocks": snapshot["blocks"],
+                "presetChange": None,
             })
         self.assertEqual(entries, [{key: version[key] for key in draft_history.SUMMARY_KEYS} for version in reversed(versions)])
 

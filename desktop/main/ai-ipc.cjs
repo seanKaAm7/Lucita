@@ -2,10 +2,13 @@
 const isProvider = v => typeof v === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(v);
 const isModel = v => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9.:/_-]{0,254}$/.test(v);
 const isRevision = v => Number.isSafeInteger(v) && v >= 0;
+const isVersion = v => isRevision(v) && v > 0;
 const isId = v => typeof v === 'string' && v.length > 0 && v.length <= 64;
 const isInstruction = v => typeof v === 'string' && v.length <= 16000 && v.trim().length > 0 && Array.from(v).length <= 8000;
 const methods = {
-  rewrite: {id:isId, blockId:isId, expectedRevision:v => isRevision(v) && v > 0, instruction:isInstruction, provider:isProvider, model:isModel},
+  rewrite: {id:isId, blockId:isId, expectedRevision:isVersion, instruction:isInstruction, provider:isProvider, model:isModel},
+  applyPreset: {id:isId, blockId:v => v === null || isId(v), expectedRevision:isVersion,
+    presetId:isId, presetVersion:isVersion, requestRevision:isRevision, provider:isProvider, model:isModel},
   settings: {}, usage: {},
   saveKey: {provider:isProvider, key:v => typeof v === 'string' && /^[!-~]{1,4096}$/.test(v)},
   removeKey: {provider:isProvider}, test: {provider:isProvider},
@@ -18,7 +21,7 @@ function registerAI(register, createEngine) {
   const workers = new Set();
   let generationPending = false;
   for (const [name, fields] of Object.entries(methods)) {
-    const generatesText = name === 'generate' || name === 'rewrite';
+    const generatesText = ['generate', 'rewrite', 'applyPreset'].includes(name);
     register('ai.' + name, async params => {
       if (!params || typeof params !== 'object' || Array.isArray(params) ||
           Object.keys(params).length !== Object.keys(fields).length ||

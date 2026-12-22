@@ -45,3 +45,7 @@ request = {noteId,revision,mustInclude,exclude,instructions,presetId,presetVersi
 ## T00m · 프리셋 이력과 글별 설정 재사용
 
 버전 조회 및 복원, 재사용할 항목의 미리보기와 복사 계약은 [프리셋 계약](preset-contract.md)에 있다. `contracts/fixtures/preset-reuse.json`에서 이전에 연결한 프리셋, 수정한 프리셋, 글별 설정과 복사 결과를 비교할 수 있다.
+
+## T00n · 초안 프리셋 변경
+
+[프리셋 변경 계약](preset-application-contract.md)은 전송 규칙 미리보기, 제안 생성·비교·수락·취소와 버전 충돌 검사를 정의한다. `contracts/fixtures/preset-application.json`은 글 전체 중 두 블록이 달라진 경우다. 생성 정보는 그대로 두며, 초안 이력의 `presetChange`는 해당 버전이 프리셋 제안을 수락한 결과일 때만 기록한다.

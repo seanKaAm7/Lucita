@@ -529,7 +529,8 @@ async function verifyHistoryRestore(app, page, locked, accepted) {
   ]);
   assert.ok(history.every(({ createdAt }) => Number.isInteger(createdAt)));
   const prior = await readDraftVersion(page, current.id, locked.revision);
-  assert.deepEqual(prior, { ...history[2], id: locked.id, markdown: locked.markdown, blocks: locked.blocks });
+  assert.deepEqual(prior, { ...history[2], id: locked.id, markdown: locked.markdown, blocks: locked.blocks, presetChange: null });
+  assert.equal((await readDraftVersion(page, current.id, accepted.revision)).presetChange, null);
   assert.deepEqual(await readDraft(page, current.id), current);
 
   await button(page, '초안 이력').press('Enter');
