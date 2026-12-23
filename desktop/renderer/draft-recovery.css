@@ -1,0 +1,21 @@
+.draft-recovery { justify-content: flex-start; }
+.draft-recovery h1 { inline-size: fit-content; }
+.draft-recovery .proposal-diff { align-items: start; }
+.draft-recovery .proposal-diff pre { min-block-size: 6rem; max-block-size: 16rem; }
+@media (max-width: 600px) {
+  .draft-recovery .proposal-diff pre { max-block-size: clamp(6rem, 19vh, 16rem); }
+}
+.draft-recovery .recovery-confirm, .draft-recovery .recovery-copy {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 12px;
+}
+.recovery-copy label { color: var(--secondary-ink); font-size: 0.875rem; }
+.draft-recovery .recovery-copy textarea {
+  min-block-size: 6rem;
+  max-block-size: 12rem;
+  padding: 10px 12px;
+  font-size: 0.875rem;
+}

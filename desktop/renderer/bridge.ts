@@ -36,6 +36,19 @@ export interface DraftSummary extends AISelection {
   revision: number;
   createdAt: number;
   updatedAt: number;
+  hasAutosave?: true;
+}
+
+export interface AutosaveCopy {
+  baseRevision: number;
+  markdown: string;
+  blockId: string | null;
+  savedAt: number;
+}
+
+export interface AutosaveState {
+  version: number;
+  copy: AutosaveCopy | null;
 }
 
 export interface DraftClaim {
@@ -125,13 +138,17 @@ export interface DraftProposal extends AISelection {
 }
 
 interface DraftBridge {
+  getAutosave(params: { id: string }): Promise<AutosaveState>;
+  autosave(params: { id: string; expectedRevision: number; expectedAutosaveVersion: number;
+    markdown: string; blockId: string | null }): Promise<AutosaveState>;
+  clearAutosave(params: { id: string; expectedAutosaveVersion: number }): Promise<AutosaveState>;
   previewPreset(params: { id: string; expectedRevision: number; presetId: string; presetVersion: number }): Promise<DraftPresetPreview>;
   reviewConstraint(params: { id: string; expectedRevision: number; constraintId: string;
     expectedReviewRevision: number; action: ConstraintReviewAction; blockId: string | null }): Promise<StoredDraft>;
   list(params: { noteId: string }): Promise<DraftSummary[]>;
   get(params: { id: string }): Promise<StoredDraft>;
-  save(params: { id: string; expectedRevision: number; markdown: string }): Promise<StoredDraft>;
-  saveBlock(params: { id: string; blockId: string; expectedRevision: number; text: string }): Promise<StoredDraft>;
+  save(params: { id: string; expectedRevision: number; expectedAutosaveVersion?: number; markdown: string }): Promise<StoredDraft>;
+  saveBlock(params: { id: string; blockId: string; expectedRevision: number; expectedAutosaveVersion?: number; text: string }): Promise<StoredDraft>;
   lock(params: { id: string; blockId: string; expectedRevision: number; locked: boolean }): Promise<StoredDraft>;
   accept(params: { id: string; proposalId: string; expectedRevision: number }): Promise<StoredDraft>;
   reject(params: { id: string; proposalId: string }): Promise<StoredDraft>;

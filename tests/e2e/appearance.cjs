@@ -225,7 +225,8 @@ async function run() {
     await setMode(page, 'light');
     const editor = draftEditor(page);
     await editor.fill(unsaved);
-    await text(page, '저장되지 않은 초안 변경 사항').waitFor();
+    await text(page, '복구용으로 자동 저장됨').waitFor();
+    assert.equal((await page.evaluate(id => window.devlog.drafts.getAutosave({ id }), seeded.draft.id)).copy.markdown, unsaved);
 
     const baseline = await appearance(page);
     assert.equal(baseline.activeId, 'editorial');
@@ -252,6 +253,8 @@ async function run() {
     assert.equal(await editor.inputValue(), unsaved);
     await verifyDraftAndUsage(page, seeded);
     await button(page, '변경 취소').press('Enter');
+    await button(page, '변경 취소').waitFor({ state: 'hidden' });
+    assert.equal((await page.evaluate(id => window.devlog.drafts.getAutosave({ id }), seeded.draft.id)).copy, null);
     assert.equal(await editor.inputValue(), markdown);
 
     await app.close();

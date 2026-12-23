@@ -277,6 +277,7 @@ class PresetApplicationTests(unittest.TestCase):
         draft, _ = self.seed()
         with self.db:
             self.db.execute("DROP TABLE draft_preset_proposals")
+            self.db.execute("DROP TABLE draft_autosaves")
             self.db.execute("PRAGMA user_version = 11")
         initialize = draft_preset_changes.initialize
 
@@ -290,7 +291,7 @@ class PresetApplicationTests(unittest.TestCase):
         self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (11,))
         self.assertIsNone(self.db.execute("SELECT name FROM sqlite_master WHERE name = 'draft_preset_proposals'").fetchone())
         main.initialize_database(self.db)
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (12,))
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone(), (main.SCHEMA_VERSION,))
         self.assertEqual(self.call("drafts.get", id=draft["id"]), draft)
         self.assertEqual(self.db.execute("PRAGMA foreign_key_check").fetchall(), [])
 

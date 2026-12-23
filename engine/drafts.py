@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import ai_constraint_inputs
 import constraints
+import draft_autosave
 import draft_history
 import draft_preset_changes
 import library
@@ -21,6 +22,9 @@ PROPOSAL_COLUMNS = "id, block_id, base_revision, before_text, after_text, provid
 PARAMETER_KEYS = {
     "drafts.list": {"noteId"},
     "drafts.get": {"id"},
+    "drafts.getAutosave": {"id"},
+    "drafts.autosave": {"id", "expectedRevision", "expectedAutosaveVersion", "markdown", "blockId"},
+    "drafts.clearAutosave": {"id", "expectedAutosaveVersion"},
     "drafts.save": {"id", "expectedRevision", "markdown"},
     "drafts.saveBlock": {"id", "blockId", "expectedRevision", "text"},
     "drafts.lock": {"id", "blockId", "expectedRevision", "locked"},
@@ -139,9 +143,14 @@ def create(database, note_id, snapshot_id, provider, model, markdown, *, generat
 def list_drafts(database, note_id):
     library.get_note(database, note_id)
     rows = database.execute(f"""
-        SELECT {METADATA_COLUMNS} FROM drafts WHERE note_id = ? ORDER BY updated_at DESC, rowid DESC
+        SELECT {METADATA_COLUMNS}, EXISTS (
+            SELECT 1 FROM draft_autosaves AS a WHERE a.draft_id = drafts.id AND a.markdown IS NOT NULL
+        ) FROM drafts WHERE note_id = ? ORDER BY updated_at DESC, rowid DESC
     """, (note_id,))
-    return [dict(zip(METADATA_KEYS, row)) for row in rows]
+    return [
+        {**dict(zip(METADATA_KEYS, fields)), **({"hasAutosave": True} if has_autosave else {})}
+        for *fields, has_autosave in rows
+    ]
 
 
 def get_draft(database, draft_id):
@@ -187,13 +196,17 @@ def update_draft(database, draft, markdown, reason, source_revision=None):
     draft_history.record(database, draft["id"], reason, source_revision)
 
 
-def save_draft(database, draft_id, expected_revision, markdown):
+def save_draft(database, draft_id, expected_revision, markdown, *, expected_autosave_version=None):
     with database:
         database.execute("BEGIN IMMEDIATE")
         current = get_draft(database, draft_id)
         check_revision(current, expected_revision)
+        if expected_autosave_version is not None:
+            draft_autosave.check_version(database, draft_id, expected_autosave_version)
         write_blocks(database, draft_id, markdown_blocks.reconcile(current["blocks"], markdown))
         update_draft(database, current, markdown, "edit")
+        if expected_autosave_version is not None:
+            draft_autosave.advance(database, draft_id, expected_autosave_version)
         return get_draft(database, draft_id)
 
 
@@ -204,11 +217,13 @@ def find_block(draft, block_id):
     raise RequestError("NOT_FOUND", "초안 블록을 찾을 수 없습니다.")
 
 
-def save_block(database, draft_id, block_id, expected_revision, text):
+def save_block(database, draft_id, block_id, expected_revision, text, *, expected_autosave_version=None):
     with database:
         database.execute("BEGIN IMMEDIATE")
         current = get_draft(database, draft_id)
         check_revision(current, expected_revision)
+        if expected_autosave_version is not None:
+            draft_autosave.check_version(database, draft_id, expected_autosave_version)
         target = find_block(current, block_id)
         if target["text"] != text:
             blocks = markdown_blocks.replace_block(current["blocks"], block_id, text)
@@ -217,6 +232,8 @@ def save_block(database, draft_id, block_id, expected_revision, text):
                 raise RequestError("INVALID_PARAMS", "초안은 최대 200000자까지 저장할 수 있습니다.")
             write_blocks(database, draft_id, blocks)
             update_draft(database, current, markdown, "edit")
+        if expected_autosave_version is not None:
+            draft_autosave.advance(database, draft_id, expected_autosave_version)
         return get_draft(database, draft_id)
 
 
@@ -365,7 +382,12 @@ def invoke(database, method, params):
     if method not in PARAMETER_KEYS:
         raise RequestError("METHOD_NOT_FOUND", "지원하지 않는 초안 기능입니다.")
     invalid_params = RequestError("INVALID_PARAMS", "초안 요청 입력을 확인하세요.")
-    if params.keys() != PARAMETER_KEYS[method]:
+    required = PARAMETER_KEYS[method]
+    optional = {"expectedAutosaveVersion"} if method in ("drafts.save", "drafts.saveBlock") else set()
+    if not required <= params.keys() <= required | optional:
+        raise invalid_params
+    autosave_version = params.get("expectedAutosaveVersion")
+    if "expectedAutosaveVersion" in params and not draft_autosave.valid_version(autosave_version):
         raise invalid_params
     identifier = params["noteId"] if method == "drafts.list" else params["id"]
     if not valid_id(identifier):
@@ -382,9 +404,13 @@ def invoke(database, method, params):
         with database:
             database.execute("BEGIN")
             return get_draft(database, identifier)
+    if method == "drafts.getAutosave":
+        return draft_autosave.get(database, identifier)
+    if method == "drafts.clearAutosave":
+        return draft_autosave.clear(database, identifier, autosave_version)
 
     for key in ("blockId", "proposalId", "constraintId"):
-        if key == "blockId" and method == "drafts.reviewConstraint" and params["blockId"] is None:
+        if key == "blockId" and method in ("drafts.reviewConstraint", "drafts.autosave") and params["blockId"] is None:
             continue
         if key in params and not valid_id(params[key]):
             raise invalid_params
@@ -396,6 +422,11 @@ def invoke(database, method, params):
     expected_revision = params["expectedRevision"]
     if not valid_revision(expected_revision):
         raise invalid_params
+    if method == "drafts.autosave":
+        if not valid_markdown(params["markdown"]):
+            raise invalid_params
+        return draft_autosave.store(database, identifier, expected_revision, autosave_version,
+                                    params["markdown"], params["blockId"])
     if method == "drafts.previewPreset":
         preset_id, preset_version = params["presetId"], params["presetVersion"]
         if not valid_id(preset_id) or not valid_revision(preset_version):
@@ -421,8 +452,9 @@ def invoke(database, method, params):
     if method == "drafts.saveBlock":
         if not valid_markdown(params["text"]):
             raise invalid_params
-        return save_block(database, identifier, params["blockId"], expected_revision, params["text"])
+        return save_block(database, identifier, params["blockId"], expected_revision, params["text"],
+                          expected_autosave_version=autosave_version)
     markdown = params["markdown"]
     if not valid_markdown(markdown):
         raise invalid_params
-    return save_draft(database, identifier, expected_revision, markdown)
+    return save_draft(database, identifier, expected_revision, markdown, expected_autosave_version=autosave_version)

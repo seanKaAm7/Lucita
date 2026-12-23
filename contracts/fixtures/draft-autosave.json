@@ -1,0 +1,13 @@
+{
+  "id": "practice-draft",
+  "initial": {"version":0,"copy":null},
+  "first": {
+    "id": "practice-draft",
+    "expectedRevision": 1,
+    "expectedAutosaveVersion": 0,
+    "blockId": "practice-block",
+    "markdown": "# 얕은 복사\r\n\r\n바깥 배열만 새로 만들어졌다. 𐐀\r\n"
+  },
+  "edited": "# 얕은 복사\r\n\r\n바깥 배열만 새로 만들어졌다. 안쪽 값은 그대로다.\r\n",
+  "cleared": {"version":2,"copy":null}
+}

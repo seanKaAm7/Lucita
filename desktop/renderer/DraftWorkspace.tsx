@@ -4,12 +4,14 @@ import { BlogDraftPreview } from "./BlogDraftPreview";
 import { isConflict, type DraftProposal, type DraftSummary, type PresetProposal, type StoredDraft } from "./bridge";
 import { DraftConstraintReview } from "./DraftConstraintReview";
 import { DraftGenerationDetails } from "./DraftGenerationDetails";
+import { DraftRecovery } from "./DraftRecovery";
 import { DraftVersionHistory } from "./DraftVersionHistory";
 import { splitMarkdown, type MarkdownBlock } from "./markdown-blocks";
 import { ProposalReview } from "./ProposalReview";
 import { canApplyPresetToBlock, PresetChangeRecord, PresetDraftApplication } from "./PresetDraftApplication";
 import type { Preset } from "./writing-bridge";
 import type { ConstraintResult, ConstraintReviewAction } from "./writing-constraints";
+import { useDraftAutosave, type DraftAutosaveBuffer } from "./useDraftAutosave";
 
 export const BEFORE_NOTE_CHANGE = "devlog:before-note-change";
 
@@ -35,7 +37,8 @@ const blockLabels: Record<MarkdownBlock["type"], string> = {
 
 type EditableBlock = MarkdownBlock & { id: string | null; locked: boolean };
 type StoredDraftAction = "lock" | "accept" | "reject" | "restore" | "review" | "acceptPreset" | "rejectPreset";
-type DraftAction = StoredDraftAction | "load" | "save" | "rewrite" | "applyPreset";
+type DraftAction = StoredDraftAction | "load" | "save" | "discard" | "rewrite" | "applyPreset";
+type BlockEdit = { id: string; text: string };
 
 interface DraftEditorPosition {
   workspaceTop: number;
@@ -59,6 +62,19 @@ function exceedsMarkdownLimit(markdown: string) {
     if (++count > MAX_MARKDOWN_LENGTH) return true;
   }
   return false;
+}
+
+function singleBlockEdit(rows: EditableBlock[] | null, draft: StoredDraft | null): BlockEdit | null {
+  if (!rows || !draft || rows.length !== draft.blocks.length) return null;
+  let modified: BlockEdit | null = null;
+  for (const [index, row] of rows.entries()) {
+    const base = draft.blocks[index];
+    if (row.id !== base.id) return null;
+    if (row.text === base.text) continue;
+    if (modified) return null;
+    modified = { id: base.id, text: row.text };
+  }
+  return modified;
 }
 
 export function DraftWorkspace(props: DraftWorkspaceProps) {
@@ -117,6 +133,7 @@ function DraftList({ noteId, providers, onClose, onOpen }: Pick<DraftWorkspacePr
                   <button type="button" className="draft-row" onClick={() => onOpen(draft.id)}>
                     <strong>{providerLabel(providers, draft.provider)} · {draft.model}</strong>
                     <span>버전 {draft.revision} · {formatDate.format(draft.updatedAt * 1000)} 수정</span>
+                    {draft.hasAutosave && <span>자동 저장본 있음</span>}
                   </button>
                 </li>
               ))}
@@ -152,9 +169,13 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [blogMarkdown, setBlogMarkdown] = useState<string | null>(null);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [discardConflict, setDiscardConflict] = useState(false);
   const currentStored = useRef<StoredDraft | null>(null);
   const currentMarkdown = useRef("");
   const currentBlocks = useRef<EditableBlock[] | null>(null);
+  const directBlockEdit = useRef<BlockEdit | null>(null);
+  const pendingRecovery = useRef(false);
   const blockIndex = useRef(0);
   const activeAction = useRef<DraftAction | null>(null);
   const isComposing = useRef(false);
@@ -185,6 +206,25 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   const instructionTooLong = [...instruction].length > MAX_INSTRUCTION_LENGTH;
   const actionBlocked = dirty || pending !== null || composing || instructionComposing || conflict;
   const blogOpen = blogMarkdown !== null;
+
+  function readAutosaveBuffer(): DraftAutosaveBuffer | null {
+    const base = currentStored.current;
+    const body = currentMarkdown.current;
+    if (!base || activeAction.current || pendingRecovery.current || isComposing.current || exceedsMarkdownLimit(body)) return null;
+    return { revision: base.revision, storedMarkdown: base.markdown, markdown: body, blockId: directBlockEdit.current?.id ?? null };
+  }
+
+  const autosave = useDraftAutosave({
+    id, markdown, revision: stored?.revision,
+    enabled: !pending && !recoveryOpen && !composing && !conflict && !tooLong,
+    read: readAutosaveBuffer,
+  });
+  const recoveryCopy = recoveryOpen ? autosave.state?.copy ?? null : null;
+
+  function showRecovery(open: boolean) {
+    pendingRecovery.current = open;
+    setRecoveryOpen(open);
+  }
 
   useLayoutEffect(() => {
     if (!proposal?.id || proposalToFocus.current !== proposal.id || !proposalHeading.current) return;
@@ -233,6 +273,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   }
 
   function replaceMarkdown(value: string) {
+    directBlockEdit.current = null;
     update(value);
     if (currentBlocks.current) {
       const selected = currentBlocks.current[blockIndex.current]?.id;
@@ -251,6 +292,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
 
   function updateEditor(value: string) {
     if (!blocks) {
+      directBlockEdit.current = null;
       update(value);
       return;
     }
@@ -261,6 +303,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     let line = 0;
     const text = value.replace(/\n/g, () => endings[line++] ?? endings.at(-1) ?? "\n");
     const revised = blocks.map((block, index) => index === selectedBlock ? { ...block, text } : block);
+    directBlockEdit.current = singleBlockEdit(revised, currentStored.current);
     setBlockView(revised, selectedBlock);
     update(revised.map((block) => block.text).join(""));
   }
@@ -313,12 +356,15 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     const before = currentMarkdown.current;
     setPending("load");
     setLoadFailed(false);
+    setDiscardConflict(false);
     setMessage("");
     try {
-      const latest = await window.devlog.drafts.get({ id });
+      const [latest, recovery] = await Promise.all([window.devlog.drafts.get({ id }), window.devlog.drafts.getAutosave({ id })]);
       if (!mounted.current) return;
       if (isComposing.current || before !== currentMarkdown.current) return;
       reflectStored(latest, true);
+      autosave.receive(recovery);
+      showRecovery(recovery.copy !== null);
       setConflict(false);
     } catch {
       if (mounted.current) setLoadFailed(true);
@@ -331,20 +377,21 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   async function save() {
     const base = currentStored.current;
     const body = currentMarkdown.current;
-    if (!base || activeAction.current || isComposing.current || conflict || body === base.markdown || exceedsMarkdownLimit(body)) return;
+    if (!base || activeAction.current || pendingRecovery.current || isComposing.current || conflict || body === base.markdown || exceedsMarkdownLimit(body)) return;
+    const single = directBlockEdit.current;
     activeAction.current = "save";
     setPending("save");
     setMessage("");
     try {
-      const rows = currentBlocks.current;
-      const sameLayout = rows?.length === base.blocks.length && rows.every((row, index) => row.id === base.blocks[index].id);
-      const modified = sameLayout ? rows.filter((row, index) => row.text !== base.blocks[index].text) : [];
-      const single = modified.length === 1 ? modified[0] : null;
-      const result = single?.id
-        ? await window.devlog.drafts.saveBlock({ id, blockId: single.id, expectedRevision: base.revision, text: single.text })
-        : await window.devlog.drafts.save({ id, expectedRevision: base.revision, markdown: body });
+      const { version: expectedAutosaveVersion } = await autosave.awaitVersion();
+      const result = single
+        ? await window.devlog.drafts.saveBlock({ id, blockId: single.id, expectedRevision: base.revision, expectedAutosaveVersion, text: single.text })
+        : await window.devlog.drafts.save({ id, expectedRevision: base.revision, expectedAutosaveVersion, markdown: body });
       if (!mounted.current) return;
-      reflectStored(result, !isComposing.current && currentMarkdown.current === body);
+      autosave.receive({ version: expectedAutosaveVersion + 1, copy: null });
+      const replaceBody = !isComposing.current && currentMarkdown.current === body;
+      reflectStored(result, replaceBody);
+      if (!replaceBody) directBlockEdit.current = singleBlockEdit(currentBlocks.current, result);
     } catch (error) {
       if (!mounted.current) return;
       if (isConflict(error)) setConflict(true);
@@ -357,12 +404,13 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
 
   async function changeDraft(action: StoredDraftAction, change: (draft: StoredDraft) => Promise<StoredDraft>) {
     const base = currentStored.current;
-    if (!base || activeAction.current || (conflict && action !== "restore" && action !== "rejectPreset") ||
+    if (!base || activeAction.current || pendingRecovery.current || (conflict && action !== "restore" && action !== "rejectPreset") ||
         isComposing.current || isInstructionComposing.current || currentMarkdown.current !== base.markdown) return false;
     activeAction.current = action;
     setPending(action);
     setMessage("");
     try {
+      await autosave.clear();
       const result = await change(base);
       if (!mounted.current) return false;
       reflectStored(result, action !== "review");
@@ -466,7 +514,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     return resolved;
   }
 
-  function canLeave() {
+  function canLeave(closingApp = false) {
     if (activeAction.current && activeAction.current !== "load" && activeAction.current !== "rewrite") {
       setMessage("초안 저장이 끝나면 이동할 수 있어요.");
       return false;
@@ -476,6 +524,11 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
       return false;
     }
     if (isComposing.current || (currentStored.current && currentMarkdown.current !== currentStored.current.markdown)) {
+      if (closingApp) {
+        const buffer = readAutosaveBuffer();
+        if (buffer && autosave.hasDurableCopy(buffer)) return true;
+        if (buffer) autosave.flush();
+      }
       setMessage("초안을 저장하거나 변경을 취소해 주세요.");
       return false;
     }
@@ -483,7 +536,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   }
 
   function openHistory() {
-    if (!currentStored.current || activeAction.current || !canLeave()) return;
+    if (!currentStored.current || activeAction.current || pendingRecovery.current || !canLeave()) return;
     setMessage("");
     setHistoryOpen(true);
   }
@@ -494,7 +547,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
   }
 
   function openBlogPreview() {
-    if (!currentStored.current || activeAction.current || isComposing.current || isInstructionComposing.current) return;
+    if (!currentStored.current || activeAction.current || pendingRecovery.current || isComposing.current || isInstructionComposing.current) return;
     const editor = input.current;
     if (editor) {
       editorPosition.current = {
@@ -526,7 +579,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
 
   useLayoutEffect(() => {
     function guard(event: Event) {
-      if (!canLeave()) event.preventDefault();
+      if (!canLeave(event.type === "beforeunload")) event.preventDefault();
     }
     window.addEventListener(BEFORE_NOTE_CHANGE, guard);
     window.addEventListener("beforeunload", guard);
@@ -548,25 +601,82 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
     return () => window.removeEventListener("keydown", handleSave, true);
   }, [shortcutEnabled, conflict, historyOpen, blogOpen]);
 
-  function discardChanges() {
+  function continueFromAutosave() {
     const base = currentStored.current;
-    if (!base || activeAction.current || isComposing.current) return;
-    if (conflict) void load();
-    else replaceMarkdown(base.markdown);
-    input.current?.focus();
+    const copy = recoveryCopy;
+    if (!base || !copy || activeAction.current || copy.baseRevision !== base.revision) return;
+    if (copy.blockId !== null) {
+      const index = base.blocks.findIndex(block => block.id === copy.blockId);
+      if (index < 0) {
+        setMessage("자동 저장본의 블록을 찾지 못했어요. 내용을 복사해 보관할 수 있어요.");
+        return;
+      }
+      const prefix = base.blocks.slice(0, index).map(block => block.text).join("");
+      const suffix = base.blocks.slice(index + 1).map(block => block.text).join("");
+      if (!copy.markdown.startsWith(prefix) || !copy.markdown.endsWith(suffix) ||
+          copy.markdown.length < prefix.length + suffix.length) {
+        setMessage("자동 저장본을 블록에 연결하지 못했어요. 내용을 복사해 보관할 수 있어요.");
+        return;
+      }
+      const text = copy.markdown.slice(prefix.length, copy.markdown.length - suffix.length);
+      setBlockView(base.blocks.map((block, position) => position === index ? { ...block, text } : block), index);
+      directBlockEdit.current = { id: copy.blockId, text };
+    } else {
+      setBlockView(null, 0);
+      directBlockEdit.current = null;
+    }
+    focusBlock.current = true;
+    update(copy.markdown);
+    showRecovery(false);
   }
 
+  async function discardChanges() {
+    const base = currentStored.current;
+    if (!base || activeAction.current || isComposing.current) return;
+    activeAction.current = "discard";
+    setPending("discard");
+    setDiscardConflict(false);
+    setMessage("");
+    let loadLatest = false;
+    try {
+      await autosave.clear();
+      if (!mounted.current) return;
+      if (conflict) loadLatest = true;
+      else {
+        replaceMarkdown(base.markdown);
+        showRecovery(false);
+        focusBlock.current = true;
+      }
+    } catch (error) {
+      if (!mounted.current) return;
+      setDiscardConflict(isConflict(error));
+      setMessage(isConflict(error) ? "다른 창에서 자동 저장본이 바뀌었어요. 현재 내용을 보관한 뒤 최신 저장본을 열 수 있어요."
+        : "자동 저장본을 지우지 못했어요. 편집 내용은 그대로 열려 있어요.");
+    } finally {
+      activeAction.current = null;
+      if (mounted.current) setPending(null);
+    }
+    if (loadLatest) void load();
+  }
+
+  const currentRecovery = autosave.state?.copy;
+  const recoverySaved = currentRecovery?.baseRevision === stored?.revision && currentRecovery?.markdown === markdown;
   let status = "초안이 로컬에 저장됨";
   if (pending === "rewrite") status = "AI 수정안을 만드는 중…";
   else if (pending === "applyPreset") status = "프리셋 변경 제안을 만드는 중…";
   else if (pending === "review") status = "작성 조건 검토를 저장 중…";
+  else if (pending === "discard") status = "자동 저장본을 지우는 중…";
   else if (pending && pending !== "load") status = "초안을 로컬에 저장 중…";
+  else if (!recoveryCopy && autosave.busy) status = "복구용으로 자동 저장 중…";
+  else if (!recoveryCopy && dirty && recoverySaved) status = "복구용으로 자동 저장됨";
   else if (dirty) status = "저장되지 않은 초안 변경 사항";
+  const autosaveIssue = !recoveryCopy && autosave.failure && (autosave.failure.conflict || autosave.failure.markdown === markdown)
+    ? autosave.failure : null;
 
   return (
     <>
       <main className="workspace" ref={workspace}>
-        <section className="document editable-document" hidden={historyOpen || blogOpen} aria-labelledby="ai-draft-heading">
+        <section className="document editable-document" hidden={historyOpen || blogOpen || recoveryCopy !== null} aria-labelledby="ai-draft-heading">
           <header className="document-header note-heading">
             <div>
               <h1 id="ai-draft-heading" ref={heading} tabIndex={-1}>AI 초안</h1>
@@ -647,7 +757,7 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
               aria-keyshortcuts="Meta+S Control+S"
               placeholder="Markdown으로 초안을 편집하세요."
               spellCheck={false}
-              readOnly={pending === "lock" || pending === "accept" || pending === "reject" || pending === "review" ||
+              readOnly={pending === "load" || pending === "discard" || pending === "lock" || pending === "accept" || pending === "reject" || pending === "review" ||
                 pending === "applyPreset" || pending === "acceptPreset" || pending === "rejectPreset"}
               value={blocks ? blocks[selectedBlock].text : markdown}
               onChange={(event) => updateEditor(event.currentTarget.value)}
@@ -703,6 +813,8 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
             />
           )}
         </section>
+        {stored && recoveryCopy && <DraftRecovery draft={stored} copy={recoveryCopy} busy={pending !== null}
+          onContinue={continueFromAutosave} onDiscard={() => void discardChanges()} />}
         {historyOpen && <DraftVersionHistory id={id} restoring={pending === "restore"} conflict={conflict} onRestore={restoreVersion} />}
         {blogMarkdown !== null && <BlogDraftPreview markdown={blogMarkdown} overLimit={exceedsMarkdownLimit(blogMarkdown)} />}
       </main>
@@ -726,7 +838,10 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
       ) : <footer className="action-bar draft-action-bar">
         <div className="actions">
           <div className="feedback">
-            {stored && <p className="save-status" role="status" data-tone={dirty || pending ? "idle" : "saved"}>{status}</p>}
+            {stored && !recoveryCopy && <p className="save-status" role="status" data-tone={pending || (dirty && !recoverySaved) ? "idle" : "saved"}>{status}</p>}
+            {autosaveIssue && <p className="preview-error" role="alert">{autosaveIssue.conflict
+              ? "초안이나 자동 저장본이 다른 창에서 바뀌었어요. 입력 내용은 이 창에 남아 있어요."
+              : "복구용 자동 저장에 실패했어요."}</p>}
             {conflict && <p className="preview-error" role="alert">다른 곳에서 초안이 수정됐어요. 변경 내용을 복사해 보관하거나 취소한 뒤 최신 저장본을 열 수 있어요.</p>}
             {tooLong && <p className="preview-error" role="alert">초안을 200,000자 이하로 줄이면 저장할 수 있어요.</p>}
             {message && <p className="preview-error" role="alert">{message}</p>}
@@ -734,12 +849,17 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
           <div className="editor-buttons">
             <button type="button" className="retry" onClick={() => { if (canLeave()) onList(); }}>저장된 초안</button>
             <button type="button" className="retry" onClick={() => { if (canLeave()) onClose(); }}>메모 편집</button>
-            {stored && (dirty || conflict) && (
-              <button type="button" className="retry" disabled={pending !== null || composing} onClick={discardChanges}>
+            {autosaveIssue && !autosaveIssue.conflict && <button type="button" className="retry"
+              disabled={pending !== null || composing || tooLong || autosave.busy} onClick={autosave.flush}>자동 저장 재시도</button>}
+            {discardConflict && <button type="button" className="retry" disabled={pending !== null || composing} onClick={() => void load()}>
+              {recoveryCopy ? "최신 복구본 보기" : "현재 편집 버리고 최신본 열기"}
+            </button>}
+            {stored && !recoveryCopy && (dirty || conflict) && (
+              <button type="button" className="retry" disabled={pending !== null || composing} onClick={() => void discardChanges()}>
                 {conflict ? "변경 취소 후 최신본 열기" : "변경 취소"}
               </button>
             )}
-            {stored && (
+            {stored && !recoveryCopy && (
               <button type="button" className="primary" disabled={!dirty || pending !== null || composing || tooLong || conflict} onClick={() => void save()}>
                 초안 저장
               </button>

@@ -108,7 +108,9 @@ async function createDefaultPreset(page) {
 }
 
 async function saveWriting(page) {
-  await button(writing(page), '작성 요청 저장').press('Enter');
+  const save = writing(page).getByRole('button', {name:'작성 요청 저장', exact:true, disabled:false});
+  await save.waitFor();
+  await save.press('Enter');
   await text(writing(page), '작성 요청을 저장했습니다.').waitFor();
 }
 
@@ -255,6 +257,7 @@ async function verifyReuse(page, saved) {
   assert.deepEqual(await request(page), saved);
 
   await button(writing(page), '이 글에 적용').press('Enter');
+  await text(writing(page), '이 글에 새 프리셋을 선택했어요. 작성 요청을 저장하면 적용됩니다.').waitFor();
   assert.equal(await requestPicker(page).inputValue(), `${copied.id}:1`);
   assert.deepEqual(await request(page), saved);
   await saveWriting(page);
@@ -372,8 +375,11 @@ async function run() {
     assert.deepEqual(await page.evaluate(() => window.devlog.ai.usage()), []);
     console.log('원본 arm64 패키지에서 프리셋 한글 입력·검색·안전 재사용·이력 복원·보관·기존 글 고정·재실행 통과');
   } catch (error) {
+    console.error(error);
     const page = app?.windows()[0];
     if (page) console.error(await page.locator('body').ariaSnapshot({ timeout: 2_000 }).catch(() => '창이 닫혔습니다.'));
+    if (app && await fs.realpath(await app.evaluate(({app}) => app.getPath('userData'))) === await fs.realpath(profile))
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(win => win.destroy())).catch(() => {});
     throw error;
   } finally {
     await app?.close();

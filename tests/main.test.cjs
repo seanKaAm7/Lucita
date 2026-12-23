@@ -294,6 +294,96 @@ test('프리셋 이력과 재사용 경로는 허용한 필드만 받으며 고�
   assert.deepEqual(await engine.request('ai.usage'), []);
 });
 
+test('초안 자동 저장의 본문, 범위와 버전 필드를 IPC에서 검증한다', () => {
+  const {registerWriting} = require('../desktop/main/writing-ipc.cjs');
+  const {first} = require('../contracts/fixtures/draft-autosave.json');
+  const handlers = new Map();
+  registerWriting((name, handler) => handlers.set(name, handler), {request: (_, params) => params});
+  const read = handlers.get('drafts.getAutosave');
+  const autosave = handlers.get('drafts.autosave');
+  const clear = handlers.get('drafts.clearAutosave');
+  const {id, expectedRevision, expectedAutosaveVersion, blockId, markdown} = first;
+  assert.deepEqual(read({id}), {id});
+  assert.deepEqual(autosave(first), first);
+  assert.deepEqual(autosave({...first, markdown:'', blockId:null}).markdown, '');
+  assert.deepEqual(clear({id, expectedAutosaveVersion}), {id, expectedAutosaveVersion});
+  assert.throws(() => read(first), /INVALID_PARAMS/);
+  assert.throws(() => clear({id}), /INVALID_PARAMS/);
+  assert.throws(() => clear({id, expectedAutosaveVersion, markdown}), /INVALID_PARAMS/);
+  for (const field of Object.keys(first)) {
+    const partial = {...first};
+    delete partial[field];
+    assert.throws(() => autosave(partial), /INVALID_PARAMS/);
+  }
+  for (const override of [{expectedRevision:0}, {blockId:''}, {markdown:'가'.repeat(200001)}, {savedAt:1}])
+    assert.throws(() => autosave({...first,...override}), /INVALID_PARAMS/);
+  for (const [name, params] of [
+    ['drafts.save', {id, expectedRevision, markdown}],
+    ['drafts.saveBlock', {id, expectedRevision, blockId, text:'직접 편집'}],
+  ]) {
+    const save = handlers.get(name);
+    assert.deepEqual(save(params), params);
+    assert.equal(save({...params, expectedAutosaveVersion}).expectedAutosaveVersion, 0);
+    for (const invalid of [-1, 1.5, true, null, Number.MAX_SAFE_INTEGER + 1]) {
+      const override = {expectedAutosaveVersion:invalid};
+      assert.throws(() => save({...params,...override}), /INVALID_PARAMS/);
+      assert.throws(() => autosave({...first,...override}), /INVALID_PARAMS/);
+      assert.throws(() => clear({id,...override}), /INVALID_PARAMS/);
+    }
+  }
+});
+
+test('두 엔진이 동시에 자동 저장해도 한 편집만 반영하고 늦은 삭제와 수동 저장은 거절한다', async t => {
+  const {execFileSync} = require('node:child_process');
+  const {registerWriting} = require('../desktop/main/writing-ipc.cjs');
+  const fixture = require('../contracts/fixtures/draft-autosave.json');
+  const dir = mkdtempSync(path.join(tmpdir(), 'devlog-autosave-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const db = path.join(dir, 'fixture.sqlite3');
+  const id = execFileSync('python3', ['-c', [
+    'import sqlite3, sys, drafts, main, writing',
+    'db = sqlite3.connect(sys.argv[1])',
+    'main.initialize_database(db)',
+    'with db:',
+    '    snapshot = writing.snapshot_request(db, "legacy", 0, 0)',
+    '    print(drafts.create(db, "legacy", snapshot["snapshotId"], "fixture", "offline", "# 얕은 복사\\r\\n\\r\\n처음 기록"))',
+  ].join('\n'), db], {cwd:path.join(__dirname, '../engine'), encoding:'utf8'}).trim();
+  function openClient() {
+    const engine = new Engine('python3', ['engine/main.py', '--db', db]);
+    t.after(() => engine.stop());
+    const handlers = new Map();
+    registerWriting((name, handler) => handlers.set(name, handler), engine);
+    return (method, params = {id}) => handlers.get('drafts.' + method)(params);
+  }
+  const a = openClient();
+  const b = openClient();
+  const original = await a('get');
+  assert.deepEqual(await b('getAutosave'), fixture.initial);
+  const first = {...fixture.first, id, blockId:original.blocks[1].id};
+  const results = await Promise.allSettled([
+    a('autosave', first), b('autosave', {...first, markdown:fixture.edited}),
+  ]);
+  assert.equal(results.filter(({status}) => status === 'fulfilled').length, 1);
+  assert.match(results.find(({status}) => status === 'rejected').reason.message, /CONFLICT/);
+  const recovered = await a('getAutosave');
+  assert.deepEqual(recovered, results.find(({status}) => status === 'fulfilled').value);
+  assert.equal(recovered.version, 1);
+  assert.equal(recovered.copy.markdown, results[0].status === 'fulfilled' ? first.markdown : fixture.edited);
+  assert.equal(recovered.copy.blockId, first.blockId);
+  assert.equal(recovered.copy.baseRevision, 1);
+  assert.ok(Number.isInteger(recovered.copy.savedAt));
+  await assert.rejects(b('clearAutosave', {id, expectedAutosaveVersion:0}), /CONFLICT/);
+  await assert.rejects(a('save', {id, expectedRevision:1, expectedAutosaveVersion:0, markdown:'이전 창'}), /CONFLICT/);
+  assert.deepEqual(await b('get'), original);
+  assert.deepEqual(await b('getAutosave'), recovered);
+  const saved = await b('save', {id, expectedRevision:1, expectedAutosaveVersion:1, markdown:recovered.copy.markdown});
+  assert.equal(saved.revision, 2);
+  assert.equal(saved.markdown, recovered.copy.markdown);
+  assert.deepEqual(await a('getAutosave'), fixture.cleared);
+  await assert.rejects(a('autosave', first), /CONFLICT/);
+  assert.equal((await a('versions')).length, 2);
+});
+
 test('파일 선택과 드롭이 동일한 바이트를 엔진으로 전달한다', async t => {
   const fs = require('node:fs');
   const {registerAttachments} = require('../desktop/main/attachment-ipc.cjs');

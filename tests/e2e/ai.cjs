@@ -379,6 +379,11 @@ function assertDraftChange(before, after, markdown) {
   })));
 }
 
+async function waitForDraftRevision(page, id, revision) {
+  await text(page, '초안이 로컬에 저장됨').waitFor();
+  assert.equal((await readDraft(page, id)).revision, revision);
+}
+
 async function editStoredBlock(page, before) {
   const block = await selectDraftBlock(page, '문단');
   const blockMarkdown = await block.inputValue();
@@ -388,7 +393,7 @@ async function editStoredBlock(page, before) {
   await setTheme(page, 'light');
   await captureWithoutOverflow(page, 'fixture-draft-block-light.png');
   await block.press('Meta+S');
-  await text(page, '초안이 로컬에 저장됨').waitFor();
+  await waitForDraftRevision(page, before.id, before.revision + 1);
 
   const saved = await readDraft(page, before.id);
   assertDraftChange(before, saved, expectedBlockMarkdown);
@@ -420,7 +425,7 @@ async function editStoredDraft(page, openai, gemini) {
   assert.equal(await draftEditor(page).inputValue(), editedMarkdown);
 
   await button(page, '초안 저장').click();
-  await text(page, '초안이 로컬에 저장됨').waitFor();
+  await waitForDraftRevision(page, openai.id, openai.revision + 1);
   const after = await readDraft(page, openai.id);
   assertDraftChange(openai, after, editedMarkdown);
   assert.deepEqual(await readDraft(page, gemini.id), gemini);
@@ -605,7 +610,8 @@ async function verifyBlogPreview(app, page, saved, versions, usage) {
     field.scrollTop = field.scrollHeight;
     return { start: field.selectionStart, end: field.selectionEnd, scroll: field.scrollTop };
   });
-  await text(page, '저장되지 않은 초안 변경 사항').waitFor();
+  await text(page, '복구용으로 자동 저장됨').waitFor();
+  assert.equal((await page.evaluate(id => window.devlog.drafts.getAutosave({ id }), saved.id)).copy.markdown, unsaved);
 
   const externalAddress = /^https?:\/\//;
   const externalRequests = [];
@@ -663,6 +669,8 @@ async function verifyBlogPreview(app, page, saved, versions, usage) {
   assert.deepEqual(await page.evaluate(() => window.devlog.ai.usage()), usage);
   await assertOriginalNote(page);
   await button(page, '변경 취소').press('Enter');
+  await button(page, '변경 취소').waitFor({ state: 'hidden' });
+  assert.equal((await page.evaluate(id => window.devlog.drafts.getAutosave({ id }), saved.id)).copy, null);
   assert.equal(await editor.inputValue(), saved.markdown);
 }
 

@@ -49,3 +49,7 @@ request = {noteId,revision,mustInclude,exclude,instructions,presetId,presetVersi
 ## T00n · 초안 프리셋 변경
 
 [프리셋 변경 계약](preset-application-contract.md)은 전송 규칙 미리보기, 제안 생성·비교·수락·취소와 버전 충돌 검사를 정의한다. `contracts/fixtures/preset-application.json`은 글 전체 중 두 블록이 달라진 경우다. 생성 정보는 그대로 두며, 초안 이력의 `presetChange`는 해당 버전이 프리셋 제안을 수락한 결과일 때만 기록한다.
+
+## T00o · 초안 자동 저장과 복구
+
+[자동 저장 계약](draft-autosave-contract.md)은 `drafts.getAutosave`, `drafts.autosave`, `drafts.clearAutosave`와 수동 저장 시 버전 확인을 정의한다. `contracts/fixtures/draft-autosave.json`에는 줄바꿈과 보조 평면 문자를 포함한 예시가 있다.

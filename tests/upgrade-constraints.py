@@ -1,4 +1,4 @@
-"""v9~v11의 데이터, 일반 수정안과 검수 이력을 v12 패키지에서 열어 검증한다."""
+"""v9~v12의 데이터, 수정안과 검수 이력을 v13 패키지에서 열어 자동 저장과 복구를 검증한다."""
 import argparse
 import json
 import sqlite3
@@ -38,7 +38,7 @@ def check(previous_engine, db, candidate):
         original = call("notes.save", expectedRevision=0, text=fixture["text"].replace("\n", "\r\n"))
         with closing(sqlite3.connect(db)) as conn:
             previous_version, = conn.execute("PRAGMA user_version").fetchone()
-            assert previous_version in (9, 10, 11)
+            assert previous_version in (9, 10, 11, 12)
         style = call("style.save", expectedVersion=0, rules="짧은 예시로 시작한다.", examples=["복사하면 어떻게 될까?"])
         description = {"description": "배열 실습 정리용"} if previous_version >= 11 else {}
         preset = call("presets.create", name="합성 메모", rules="비교부터 적는다. 비공개 문구",
@@ -85,6 +85,8 @@ def check(previous_engine, db, candidate):
 
     with engine(candidate, db) as call:
         assert call("requests.get", noteId="legacy") == {"constraints": [], **old}
+        assert call("drafts.getAutosave", id="d") == {"version": 0, "copy": None}
+        assert "hasAutosave" not in call("drafts.list", noteId="legacy")[0]
         migrated = call("drafts.get", id="d")
         assert call("drafts.version", id="d", revision=2) == {**old_version, "presetChange": None}
         expected = {**draft, "presetChange": None, "presetProposals": []}
@@ -138,8 +140,38 @@ def check(previous_engine, db, candidate):
         assert accepted["presetChange"] is None and not accepted["presetProposals"]
         assert call("drafts.version", id="d", revision=2) == {**old_version, "presetChange": None}
         assert call("ai.usage") == usage
+        block_id = accepted["blocks"][0]["id"]
+        text = "먼저 값을 복사했다.\r\n관찰 결과를 적는 중 𐐀"
+        recovery = call("drafts.autosave", id="d", expectedRevision=3, expectedAutosaveVersion=0,
+                        markdown=text, blockId=block_id)
+        assert recovery["version"] == 1 and recovery["copy"]["markdown"] == text
+        assert call("drafts.list", noteId="legacy")[0]["hasAutosave"] is True
+        assert call("drafts.get", id="d") == accepted
+        prior_versions = call("drafts.versions", id="d")
+    with engine(candidate, db) as call:
+        assert call("drafts.getAutosave", id="d") == recovery
+        assert call("drafts.get", id="d") == accepted
+        assert call("drafts.versions", id="d") == prior_versions
+        call("drafts.clearAutosave", id="d", expectedAutosaveVersion=0, expected_error="CONFLICT")
+        call("drafts.save", id="d", expectedRevision=3, expectedAutosaveVersion=0, markdown="이전 화면의 편집",
+             expected_error="CONFLICT")
+        assert call("drafts.getAutosave", id="d") == recovery
+        assert call("drafts.versions", id="d") == prior_versions
+        saved = call("drafts.saveBlock", id="d", blockId=block_id, text=text,
+                     expectedRevision=3, expectedAutosaveVersion=1)
+        assert saved["revision"] == 4 and saved["markdown"] == text
+        assert saved["blocks"][0]["id"] == block_id
+        call("drafts.autosave", id="d", expectedRevision=3, expectedAutosaveVersion=1, blockId=None,
+             markdown="늦게 끝난 편집", expected_error="CONFLICT")
+    with engine(candidate, db) as call:
+        assert call("drafts.getAutosave", id="d") == {"version": 2, "copy": None}
+        assert "hasAutosave" not in call("drafts.list", noteId="legacy")[0]
+        assert call("drafts.get", id="d") == saved
+        assert call("drafts.versions", id="d")[1:] == prior_versions
+        assert call("ai.usage") == usage
+        assert call("notes.get") == original
     with closing(sqlite3.connect(db)) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone() == (12,)
+        assert conn.execute("PRAGMA user_version").fetchone() == (13,)
         assert not conn.execute("PRAGMA foreign_key_check").fetchall()
         assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     return previous_version
@@ -147,9 +179,9 @@ def check(previous_engine, db, candidate):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("previous_engine", type=Path, help="보존한 v9~v11 엔진")
+    parser.add_argument("previous_engine", type=Path, help="보존한 v9~v12 엔진")
     parser.add_argument("--candidate", type=Path, default=PACKAGE, help="검증할 엔진 경로. 기본값은 macOS 패키지 엔진")
     args = parser.parse_args()
     with TemporaryDirectory() as folder:
         version = check(args.previous_engine.resolve(), Path(folder) / "fixture.sqlite3", args.candidate.resolve())
-    print(f"v{version}→v12 패키지 이전과 재실행 통과. 원본·문체·초안·수정안·사용량·검수와 프리셋 복원 및 무결성 검증.")
+    print(f"v{version}→v13 패키지 이전 통과. 자동 저장과 재실행·복구·이력·충돌·무결성 검증.")

@@ -218,6 +218,7 @@ class PresetVersionTests(unittest.TestCase):
             self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN created_at")
             self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN restored_from")
             self.db.execute("DROP TABLE draft_preset_proposals")
+            self.db.execute("DROP TABLE draft_autosaves")
             self.db.execute("PRAGMA user_version = 10")
         migrate = writing.initialize_preset_metadata
 
