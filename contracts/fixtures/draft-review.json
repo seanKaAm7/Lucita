@@ -1,0 +1,15 @@
+{
+  "review": { "id": "draft-1", "expectedRevision": 1 },
+  "experience": { "id": "draft-1", "expectedRevision": 1, "claimId": "experience", "confirmed": true },
+  "article": {
+    "articleType": "개발일지",
+    "title": "다시 실행한 기록",
+    "tags": ["테스트"],
+    "claims": [
+      {
+        "id": "experience", "kind": "user_fact", "text": "실행 결과를 직접 대조했다.",
+        "source": null, "quote": null, "status": "unverified"
+      }
+    ]
+  }
+}

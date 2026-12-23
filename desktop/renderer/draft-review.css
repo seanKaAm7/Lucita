@@ -1,0 +1,99 @@
+.draft-review {
+  min-inline-size: 0;
+  border-block: 1px solid var(--line);
+}
+
+.draft-review > summary {
+  padding: 9px 8px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.draft-review > summary:hover { background: var(--quiet-hover); }
+.draft-review > summary:focus-visible { outline-offset: -2px; }
+
+.draft-review-content {
+  padding: 4px 8px 16px;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.draft-review-overview {
+  display: grid;
+  gap: 4px;
+}
+
+.draft-review-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.draft-review-status[data-blocked="true"] { color: var(--error); }
+.draft-review-status span { font-weight: 550; }
+
+.draft-review-issues {
+  margin: 4px 0 0;
+  padding-inline-start: 1.125rem;
+  color: var(--secondary-ink);
+}
+
+.draft-review-claims {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.draft-review-claims > li {
+  display: grid;
+  gap: 5px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--line);
+}
+
+.draft-review-claims > li:last-child { padding-block-end: 0; }
+
+.draft-review-claim-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: var(--secondary-ink);
+  font-size: 0.8125rem;
+}
+
+.draft-review-claim-labels strong { color: var(--ink); }
+.draft-review-claim-labels strong[data-severity="BLOCKER"] { color: var(--error); }
+.draft-review-claim-text { margin: 0; white-space: pre-wrap; }
+
+.draft-review-quote {
+  margin: 1px 0 0;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.draft-review-quote figcaption { color: var(--secondary-ink); font-size: 0.8125rem; }
+.draft-review-quote blockquote { margin: 2px 0 0; white-space: pre-wrap; }
+
+.draft-review-actions, .draft-review-read-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.draft-review-actions { margin-block-start: 3px; }
+.draft-review-actions .retry { font-size: 0.8125rem; }
+
+.draft-review-actions .retry[aria-disabled="true"] {
+  border-color: var(--line);
+  color: var(--secondary-ink);
+  background: var(--disabled-surface);
+  cursor: default;
+}

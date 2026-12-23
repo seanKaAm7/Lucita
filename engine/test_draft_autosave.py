@@ -176,6 +176,7 @@ class DraftAutosaveTests(unittest.TestCase):
         old_history = self.call("drafts.versions", id=identifier)
         with self.database:
             self.database.execute("DROP TABLE draft_autosaves")
+            self.database.execute("DROP TABLE draft_experience_reviews")
             self.database.execute("PRAGMA user_version = 12")
         initialize = draft_autosave.initialize
 
@@ -189,7 +190,7 @@ class DraftAutosaveTests(unittest.TestCase):
         self.assertEqual(self.database.execute("PRAGMA user_version").fetchone(), (12,))
         self.assertIsNone(self.database.execute("SELECT name FROM sqlite_master WHERE name = 'draft_autosaves'").fetchone())
         main.initialize_database(self.database)
-        self.assertEqual(self.database.execute("PRAGMA user_version").fetchone(), (13,))
+        self.assertEqual(self.database.execute("PRAGMA user_version").fetchone(), (main.SCHEMA_VERSION,))
         self.assertEqual(self.call("drafts.getAutosave", id=identifier), {"version": 0, "copy": None})
         self.assertEqual(self.call("drafts.get", id=identifier), draft)
         self.assertEqual(self.call("drafts.versions", id=identifier), old_history)

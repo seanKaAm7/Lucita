@@ -278,6 +278,7 @@ class PresetApplicationTests(unittest.TestCase):
         with self.db:
             self.db.execute("DROP TABLE draft_preset_proposals")
             self.db.execute("DROP TABLE draft_autosaves")
+            self.db.execute("DROP TABLE draft_experience_reviews")
             self.db.execute("PRAGMA user_version = 11")
         initialize = draft_preset_changes.initialize
 

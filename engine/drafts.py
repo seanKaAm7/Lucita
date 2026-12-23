@@ -7,6 +7,7 @@ import constraints
 import draft_autosave
 import draft_history
 import draft_preset_changes
+import draft_review
 import library
 import markdown_blocks
 import writing
@@ -37,6 +38,8 @@ PARAMETER_KEYS = {
     "drafts.version": {"id", "revision"},
     "drafts.restore": {"id", "revision", "expectedRevision"},
     "drafts.reviewConstraint": {"id", "expectedRevision", "constraintId", "expectedReviewRevision", "action", "blockId"},
+    "drafts.review": {"id", "expectedRevision"},
+    "drafts.confirmExperience": {"id", "expectedRevision", "claimId", "confirmed"},
 }
 
 
@@ -378,6 +381,28 @@ def review_constraint(database, draft_id, expected_revision, constraint_id, expe
         return get_draft(database, draft_id)
 
 
+def review_draft(database, draft_id, expected_revision):
+    draft = get_draft(database, draft_id)
+    check_revision(draft, expected_revision)
+    return draft_review.outcomes(database, draft)
+
+
+def require_review_ready(database, draft_id, expected_revision):
+    """호출자의 트랜잭션에서 현재 저장 버전과 남은 검수 항목을 대조한다."""
+    review = review_draft(database, draft_id, expected_revision)
+    if review["blocked"]:
+        raise RequestError("REVIEW_BLOCKED", "근거 검수에서 확인이 필요한 항목이 남아 있습니다.")
+    return review
+
+
+def confirm_experience(database, draft_id, expected_revision, claim_id, confirmed):
+    with database:
+        database.execute("BEGIN IMMEDIATE")
+        draft = get_draft(database, draft_id)
+        check_revision(draft, expected_revision)
+        return draft_review.record_confirmation(database, draft, claim_id, confirmed)
+
+
 def invoke(database, method, params):
     if method not in PARAMETER_KEYS:
         raise RequestError("METHOD_NOT_FOUND", "지원하지 않는 초안 기능입니다.")
@@ -409,7 +434,7 @@ def invoke(database, method, params):
     if method == "drafts.clearAutosave":
         return draft_autosave.clear(database, identifier, autosave_version)
 
-    for key in ("blockId", "proposalId", "constraintId"):
+    for key in ("blockId", "proposalId", "constraintId", "claimId"):
         if key == "blockId" and method in ("drafts.reviewConstraint", "drafts.autosave") and params["blockId"] is None:
             continue
         if key in params and not valid_id(params[key]):
@@ -422,6 +447,14 @@ def invoke(database, method, params):
     expected_revision = params["expectedRevision"]
     if not valid_revision(expected_revision):
         raise invalid_params
+    if method == "drafts.review":
+        with database:
+            database.execute("BEGIN")
+            return review_draft(database, identifier, expected_revision)
+    if method == "drafts.confirmExperience":
+        if type(params["confirmed"]) is not bool:
+            raise invalid_params
+        return confirm_experience(database, identifier, expected_revision, params["claimId"], params["confirmed"])
     if method == "drafts.autosave":
         if not valid_markdown(params["markdown"]):
             raise invalid_params

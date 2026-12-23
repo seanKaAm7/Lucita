@@ -214,6 +214,7 @@ class DraftTests(unittest.TestCase):
             self.db.execute("ALTER TABLE writing_preset_versions DROP COLUMN restored_from")
             self.db.execute("DROP TABLE draft_preset_proposals")
             self.db.execute("DROP TABLE draft_autosaves")
+            self.db.execute("DROP TABLE draft_experience_reviews")
             self.db.execute("PRAGMA user_version = 7")
 
         reopened, restored_history, restored_usage = self.call_engine(

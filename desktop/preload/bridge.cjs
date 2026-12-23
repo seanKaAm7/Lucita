@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('devlog', {
     autosave: params => ipcRenderer.invoke('drafts.autosave', params),
     clearAutosave: params => ipcRenderer.invoke('drafts.clearAutosave', params),
     reviewConstraint: params => ipcRenderer.invoke('drafts.reviewConstraint', params),
+    review: params => ipcRenderer.invoke('drafts.review', params),
+    confirmExperience: params => ipcRenderer.invoke('drafts.confirmExperience', params),
     versions: params => ipcRenderer.invoke('drafts.versions', params),
     version: params => ipcRenderer.invoke('drafts.version', params),
     restore: params => ipcRenderer.invoke('drafts.restore', params),

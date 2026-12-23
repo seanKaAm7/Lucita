@@ -60,6 +60,21 @@ export interface DraftClaim {
   status: "matched" | "unverified";
 }
 
+export type DraftReviewIssue = "missing_claims" | "body_changed";
+
+export interface DraftReviewClaim extends Omit<DraftClaim, "status"> {
+  blockIds: string[];
+  status: "unlinked" | "needs_confirmation" | "original" | "confirmed" | "needs_source" | "opinion" | "example";
+  severity: "BLOCKER" | "WARNING" | "INFO";
+}
+
+export interface DraftReviewResult {
+  revision: number;
+  blocked: boolean;
+  issues: DraftReviewIssue[];
+  claims: DraftReviewClaim[];
+}
+
 export interface DraftGeneration {
   articleType: string;
   title: string;
@@ -145,6 +160,8 @@ interface DraftBridge {
   previewPreset(params: { id: string; expectedRevision: number; presetId: string; presetVersion: number }): Promise<DraftPresetPreview>;
   reviewConstraint(params: { id: string; expectedRevision: number; constraintId: string;
     expectedReviewRevision: number; action: ConstraintReviewAction; blockId: string | null }): Promise<StoredDraft>;
+  review(params: { id: string; expectedRevision: number }): Promise<DraftReviewResult>;
+  confirmExperience(params: { id: string; expectedRevision: number; claimId: string; confirmed: boolean }): Promise<DraftReviewResult>;
   list(params: { noteId: string }): Promise<DraftSummary[]>;
   get(params: { id: string }): Promise<StoredDraft>;
   save(params: { id: string; expectedRevision: number; expectedAutosaveVersion?: number; markdown: string }): Promise<StoredDraft>;

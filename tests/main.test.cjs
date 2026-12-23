@@ -384,6 +384,80 @@ test('두 엔진이 동시에 자동 저장해도 한 편집만 반영하고 늦
   assert.equal((await a('versions')).length, 2);
 });
 
+test('검수 IPC는 버전과 경험별 확인만 받아들이고 외부 판정이나 근거는 받지 않는다', () => {
+  const {registerWriting} = require('../desktop/main/writing-ipc.cjs');
+  const {review, experience} = require('../contracts/fixtures/draft-review.json');
+  const handlers = new Map();
+  registerWriting((name, handler) => handlers.set(name, handler), {request:(method, params) => ({method, params})});
+  for (const [method, params] of [['drafts.review', review], ['drafts.confirmExperience', experience]]) {
+    const send = handlers.get(method);
+    assert.deepEqual(send(params), {method, params});
+    for (const key of Object.keys(params)) {
+      const partial = {...params};
+      delete partial[key];
+      assert.throws(() => send(partial), /INVALID_PARAMS/);
+    }
+    for (const override of [{id:''}, {expectedRevision:0}, {expectedRevision:true}, {expectedRevision:1.1},
+      {blocked:false}, {status:'confirmed'}, {source:'note'}, {quote:'주장'}, {blockIds:['b']}, {severity:'INFO'}]) {
+      assert.throws(() => send({...params, ...override}), /INVALID_PARAMS/);
+    }
+  }
+  const confirm = handlers.get('drafts.confirmExperience');
+  assert.equal(confirm({...experience, confirmed:false}).params.confirmed, false);
+  for (const override of [{confirmed:'true'}, {confirmed:1}, {confirmed:null}, {claimId:''}, {claimId:'가'.repeat(65)}]) {
+    assert.throws(() => confirm({...experience, ...override}), /INVALID_PARAMS/);
+  }
+});
+
+test('경험 확인은 두 엔진에 공유되며 이전 창의 확인으로 수정된 글이 통과되지 않는다', async t => {
+  const {execFileSync} = require('node:child_process');
+  const {registerWriting} = require('../desktop/main/writing-ipc.cjs');
+  const {article, experience} = require('../contracts/fixtures/draft-review.json');
+  const dir = mkdtempSync(path.join(tmpdir(), 'devlog-review-'));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const db = path.join(dir, 'review.sqlite3');
+  const id = execFileSync('python3', ['-c', [
+    'import json, sqlite3, sys, drafts, main, writing',
+    'db = sqlite3.connect(sys.argv[1])',
+    'main.initialize_database(db)',
+    'article = json.load(sys.stdin)',
+    'with db:',
+    '    snapshot = writing.snapshot_request(db, "legacy", 0, 0)',
+    '    print(drafts.create(db, "legacy", snapshot["snapshotId"], "fixture", "offline",',
+    '                        article["claims"][0]["text"], generation=article))',
+  ].join('\n'), db], {cwd:path.join(__dirname, '../engine'), input:JSON.stringify(article), encoding:'utf8'}).trim();
+  function client() {
+    const engine = new Engine('python3', ['engine/main.py', '--db', db]);
+    t.after(() => engine.stop());
+    const handlers = new Map();
+    registerWriting((method, handler) => handlers.set(method, handler), engine);
+    return (name, params = {}) => handlers.get('drafts.' + name)({...params, id});
+  }
+  const one = client();
+  const two = client();
+  const initial = await one('get');
+  const pending = await one('review', {expectedRevision:1});
+  assert.equal(pending.blocked, true);
+  assert.equal(pending.claims[0].status, 'needs_confirmation');
+  assert.deepEqual(pending.claims[0].blockIds, [initial.blocks[0].id]);
+  const first = await two('confirmExperience', experience);
+  assert.equal(first.blocked, false);
+  assert.equal(first.claims[0].status, 'confirmed');
+  assert.deepEqual(await one('review', {expectedRevision:1}), first);
+  assert.deepEqual(await one('get'), initial);
+  assert.deepEqual(await one('confirmExperience', {...experience, confirmed:false}), pending);
+  await two('confirmExperience', experience);
+  await one('save', {expectedRevision:1, markdown:initial.markdown + '\n\n새로 추가한 내용이다.'});
+  await assert.rejects(two('confirmExperience', experience), /CONFLICT/);
+  await assert.rejects(two('review', {expectedRevision:1}), /CONFLICT/);
+  const updated = await two('review', {expectedRevision:2});
+  assert.equal(updated.blocked, true);
+  assert.ok(updated.issues.includes('body_changed'));
+  assert.equal(updated.claims[0].status, 'needs_confirmation');
+  assert.deepEqual((await two('get')).generation, article);
+  assert.equal((await one('versions')).length, 2);
+});
+
 test('파일 선택과 드롭이 동일한 바이트를 엔진으로 전달한다', async t => {
   const fs = require('node:fs');
   const {registerAttachments} = require('../desktop/main/attachment-ipc.cjs');

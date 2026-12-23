@@ -3,6 +3,7 @@ import { aiErrorMessage, providerLabel, type AIProvider, type AISelection } from
 import { BlogDraftPreview } from "./BlogDraftPreview";
 import { isConflict, type DraftProposal, type DraftSummary, type PresetProposal, type StoredDraft } from "./bridge";
 import { DraftConstraintReview } from "./DraftConstraintReview";
+import { DraftEvidenceReview } from "./DraftEvidenceReview";
 import { DraftGenerationDetails } from "./DraftGenerationDetails";
 import { DraftRecovery } from "./DraftRecovery";
 import { DraftVersionHistory } from "./DraftVersionHistory";
@@ -712,6 +713,14 @@ function DraftEditor({ id, noteId, providers, selection, shortcutEnabled, onClos
             onJump={jumpToBlock}
             onReview={reviewConstraint}
           /> : null}
+          {stored && <DraftEvidenceReview
+            id={stored.id}
+            revision={stored.revision}
+            blocks={stored.blocks}
+            disabled={actionBlocked || historyOpen || blogOpen || recoveryCopy !== null}
+            dirty={dirty}
+            onJump={jumpToBlock}
+          />}
           {blocks && (
             <div className="history-controls">
               <label htmlFor="block-selection">편집할 블록</label>

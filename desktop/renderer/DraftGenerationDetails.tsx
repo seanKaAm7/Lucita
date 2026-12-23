@@ -8,7 +8,7 @@ const claimKinds: Record<DraftClaim["kind"], string> = {
   illustrative_example: "설명용 예시",
 };
 
-function sourceLabel(source: string | null) {
+export function draftClaimSourceLabel(source: string | null) {
   if (source === "note") return "원본 메모";
   const attachment = source?.match(/^attachment:([1-9]\d*)$/);
   return attachment ? `생성에 사용한 첨부 ${attachment[1]}` : null;
@@ -68,7 +68,7 @@ export function DraftGenerationDetails({ generation, writingContext }: {
               <ul className="generation-claims">
                 {generation.claims.map((claim) => {
                   const matched = claim.status === "matched";
-                  const source = matched ? sourceLabel(claim.source) : null;
+                  const source = matched ? draftClaimSourceLabel(claim.source) : null;
                   return (
                     <li key={claim.id} data-claim-id={claim.id}>
                       <div className="generation-claim-labels">

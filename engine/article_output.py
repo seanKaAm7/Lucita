@@ -27,6 +27,7 @@ def instructions():
         f"claims는 주요 주장 객체를 최대 {MAX_CLAIMS}개 담는 배열이다. 근거가 필요한 주장이 없으면 빈 배열을 반환한다. "
         f"각 주장은 text({MAX_CLAIM_LENGTH}자 이내), kind, source, quote 키를 가진다. "
         f"kind는 {', '.join(CLAIM_KINDS)} 중 하나다. "
+        "text에는 본문 산문에 쓴 주장을 문장 단위로 그대로 담는다. "
         "개인 경험은 원본에서 근거를 확인한 경우에만 작성한다. 미확인 기술 내용은 사실로 단정하지 않는다. "
         "source는 원본 메모인 note 또는 입력 attachments의 배열 순서를 1부터 세는 attachment:1 등의 값이다. "
         f"quote는 그 원본의 연속된 문자열({MAX_QUOTE_LENGTH}자 이내)을 줄바꿈과 공백까지 그대로 복사한다. "
